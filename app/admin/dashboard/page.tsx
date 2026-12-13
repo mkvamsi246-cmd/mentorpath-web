@@ -6,7 +6,7 @@ import {
   collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc,
   orderBy, query, serverTimestamp
 } from "firebase/firestore";
-import { db } from "../../../lib/firebase";
+import { db, createAuthUserAsAdmin } from "../../../lib/firebase";
 import { useToday } from "../../../lib/use-today";
 import ResourceViewerModal from "../../../components/ResourceViewerModal";
 import {
@@ -33,6 +33,25 @@ interface ActivityItem { id: string; text: string; timeAgo: string; dotColor: st
 const AVATAR_COLORS = ["#1E3A5F","#1B6B5E","#6B3FA0","#2E3E5C","#0e7490","#be185d"];
 const ini = (n: string) => n.split(" ").map(x => x[0]).join("").substring(0, 2).toUpperCase();
 const avColor = (i: number) => AVATAR_COLORS[i % AVATAR_COLORS.length];
+
+function generateStrongPassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#";
+  const buf = new Uint32Array(12);
+  crypto.getRandomValues(buf);
+  let out = "";
+  for (let i = 0; i < 12; i++) out += chars[buf[i] % chars.length];
+  return out;
+}
+
+function authCreationErrorMessage(err: unknown): string {
+  const code = typeof err === "object" && err !== null && "code" in err
+    ? String((err as { code?: unknown }).code ?? "")
+    : "";
+  if (code === "auth/email-already-in-use") return "An account with this email already exists in Authentication.";
+  if (code === "auth/invalid-email") return "Please enter a valid email address.";
+  if (code === "auth/weak-password") return "Password must be at least 6 characters.";
+  return err instanceof Error ? err.message : "Could not create login credentials.";
+}
 
 /* ── Shared UI ── */
 function Badge({ active, label }: { active: boolean; label?: string }) {
@@ -294,7 +313,10 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
   const [showDac, setShowDac] = useState<{ id: string; name: string; active: boolean } | null>(null);
   const [showDel, setShowDel] = useState<{ id: string; name: string } | null>(null);
   const [newPass, setNewPass] = useState("");
-  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", username: "", expertise: "", bio: "" });
+  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", username: "", password: "", expertise: "", bio: "" });
+  const [showPw, setShowPw] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -311,14 +333,56 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
   useEffect(() => { load(); }, [load]);
 
   async function saveMentor() {
-    if (!form.firstName || !form.lastName || !form.email || !form.expertise) { showToast("Please fill all required fields"); return; }
-    const un = form.username || (form.firstName[0] + form.lastName).toLowerCase().replace(/\s/g,"");
-    const id = `mentor_${Date.now()}`;
-    try { await setDoc(doc(db, "mentors", id), { name: `${form.firstName} ${form.lastName}`, username: un, email: form.email, expertise: form.expertise, bio: form.bio, learnerCount: 0, status: "active", createdAt: serverTimestamp() }); } catch (e) { console.error(e); showToast("Could not create mentor"); return; }
-    setShowCreate(false);
-    setForm({ firstName:"",lastName:"",email:"",username:"",expertise:"",bio:"" });
-    load();
-    showToast(`Mentor created — @${un}`);
+    setCreateErr("");
+    if (!form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.expertise) {
+      setCreateErr("Please fill all required fields.");
+      showToast("Please fill all required fields");
+      return;
+    }
+    const rawPw = form.password.trim();
+    if (rawPw && rawPw.length < 6) {
+      setCreateErr("Password must be at least 6 characters.");
+      return;
+    }
+    const password = rawPw || generateStrongPassword();
+    const un = (form.username.trim() || (form.firstName.trim()[0] + form.lastName.trim())).toLowerCase().replace(/[^a-z0-9._-]/g, "");
+    const email = form.email.trim();
+    const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
+
+    setCreating(true);
+    try {
+      const uid = await createAuthUserAsAdmin(email, password, fullName);
+      await Promise.all([
+        setDoc(doc(db, "users", uid), {
+          email,
+          displayName: fullName,
+          role: "mentor",
+        }),
+        setDoc(doc(db, "usernames", un), { email }),
+        setDoc(doc(db, "mentors", uid), {
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
+          name: fullName,
+          username: un,
+          email,
+          expertise: form.expertise,
+          bio: form.bio.trim(),
+          learnerCount: 0,
+          status: "active",
+          createdAt: serverTimestamp(),
+        }),
+      ]);
+      setShowCreate(false);
+      setForm({ firstName: "", lastName: "", email: "", username: "", password: "", expertise: "", bio: "" });
+      setShowPw(false);
+      load();
+      showToast(`Mentor created — @${un}`);
+    } catch (e) {
+      console.error(e);
+      setCreateErr(authCreationErrorMessage(e));
+    } finally {
+      setCreating(false);
+    }
   }
 
   async function toggleStatus(id: string, current: string) {
@@ -330,11 +394,16 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
   }
 
   async function deleteMentorAccount(id: string) {
+    const target = mentors.find(m => m.id === id);
     try {
-      await Promise.all([
+      const tasks: Promise<unknown>[] = [
         deleteDoc(doc(db, "mentors", id)),
         deleteDoc(doc(db, "users", id)),
-      ]);
+      ];
+      if (target?.username) {
+        tasks.push(deleteDoc(doc(db, "usernames", target.username.toLowerCase())));
+      }
+      await Promise.all(tasks);
       setShowDel(null);
       load();
       showToast("Mentor deleted from Cloud Firestore");
@@ -411,8 +480,8 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
       </div>
 
       {/* Create Mentor Modal */}
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Add New Mentor" subtitle="Create login credentials"
-        footer={<><BtnO onClick={() => setShowCreate(false)}>Cancel</BtnO><Btn onClick={saveMentor}><i className="ti ti-check" />Create Mentor</Btn></>}>
+      <Modal open={showCreate} onClose={() => { setShowCreate(false); setCreateErr(""); }} title="Add New Mentor" subtitle="Create login credentials"
+        footer={<><BtnO onClick={() => { setShowCreate(false); setCreateErr(""); }}>Cancel</BtnO><Btn onClick={creating ? undefined : saveMentor} style={{ opacity: creating ? 0.65 : 1 }}><i className="ti ti-check" />{creating ? "Creating…" : "Create Mentor"}</Btn></>}>
         <div className="two-col-grid">
           <FG label="First Name *"><input style={inputStyle} value={form.firstName} onChange={e => setForm(f => ({...f, firstName: e.target.value}))} placeholder="First name" /></FG>
           <FG label="Last Name *"><input style={inputStyle} value={form.lastName} onChange={e => setForm(f => ({...f, lastName: e.target.value}))} placeholder="Last name" /></FG>
@@ -427,7 +496,32 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
             </select>
           </FG>
         </div>
+        <FG label="Password">
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div style={{ position: "relative", flex: 1 }}>
+              <input
+                style={{ ...inputStyle, paddingRight: 36 }}
+                type={showPw ? "text" : "password"}
+                value={form.password}
+                onChange={e => { setForm(f => ({ ...f, password: e.target.value })); setCreateErr(""); }}
+                placeholder="Min 6 chars (blank = auto)"
+              />
+              <button type="button" onClick={() => setShowPw(p => !p)} aria-label={showPw ? "Hide password" : "Show password"} style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--g400)", cursor: "pointer", padding: 4 }}>
+                <i className={`ti ${showPw ? "ti-eye-off" : "ti-eye"}`} style={{ fontSize: 16 }} />
+              </button>
+            </div>
+            <button type="button" onClick={() => { setForm(f => ({ ...f, password: generateStrongPassword() })); setShowPw(true); setCreateErr(""); }} style={{ ...btnO, ...btnSm, flexShrink: 0 }}>
+              <i className="ti ti-refresh" />Generate
+            </button>
+          </div>
+          <div style={{ fontSize: 12, color: "var(--g400)", marginTop: 4 }}>Used for first sign-in (leave blank to auto-generate)</div>
+        </FG>
         <FG label="Bio (optional)"><textarea style={{ ...inputStyle, resize: "vertical", minHeight: 72 }} value={form.bio} onChange={e => setForm(f => ({...f, bio: e.target.value}))} placeholder="Brief professional background…" /></FG>
+        {createErr && (
+          <div role="alert" style={{ padding: "8px 11px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--rs)", color: "var(--red)", fontSize: 13, fontWeight: 600 }}>
+            {createErr}
+          </div>
+        )}
       </Modal>
 
       {/* Reset Password Modal */}
@@ -481,7 +575,10 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
   const [showDac, setShowDac] = useState<{ id: string; name: string; active: boolean } | null>(null);
   const [showDel, setShowDel] = useState<{ id: string; name: string } | null>(null);
   const [newPass, setNewPass] = useState("");
-  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", username: "" });
+  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", username: "", password: "" });
+  const [showPw, setShowPw] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState("");
   const [showCsv, setShowCsv] = useState(false);
   const [csvRows, setCsvRows] = useState<CsvRow[]>([]);
   const [csvImporting, setCsvImporting] = useState(false);
@@ -502,14 +599,59 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
   useEffect(() => { load(); }, [load]);
 
   async function saveLearner() {
-    if (!form.firstName || !form.lastName || !form.email) { showToast("Please fill all required fields"); return; }
-    const un = form.username || (form.firstName[0] + form.lastName).toLowerCase().replace(/\s/g,"");
-    const id = `learner_${Date.now()}`;
-    try { await setDoc(doc(db, "learners", id), { name: `${form.firstName} ${form.lastName}`, firstName: form.firstName, lastName: form.lastName, username: un, email: form.email, goal: "—", mentorName: null, status: "active", progress: 0, createdAt: serverTimestamp() }); } catch (e) { console.error(e); showToast("Could not create learner"); return; }
-    setShowCreate(false);
-    setForm({ firstName:"",lastName:"",email:"",username:"" });
-    load();
-    showToast(`Learner created — @${un}`);
+    setCreateErr("");
+    if (!form.firstName.trim() || !form.lastName.trim() || !form.email.trim()) {
+      setCreateErr("Please fill all required fields.");
+      showToast("Please fill all required fields");
+      return;
+    }
+    const rawPw = form.password.trim();
+    if (rawPw && rawPw.length < 6) {
+      setCreateErr("Password must be at least 6 characters.");
+      return;
+    }
+    const password = rawPw || generateStrongPassword();
+    const un = (form.username.trim() || (form.firstName.trim()[0] + form.lastName.trim())).toLowerCase().replace(/[^a-z0-9._-]/g, "");
+    const email = form.email.trim();
+    const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
+
+    setCreating(true);
+    try {
+      const uid = await createAuthUserAsAdmin(email, password, fullName);
+      await Promise.all([
+        setDoc(doc(db, "users", uid), {
+          email,
+          displayName: fullName,
+          role: "learner",
+        }),
+        setDoc(doc(db, "usernames", un), { email }),
+        setDoc(doc(db, "learners", uid), {
+          name: fullName,
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
+          username: un,
+          email,
+          goal: "",
+          skills: [],
+          mentorName: null,
+          status: "awaiting-mentor",
+          progress: 0,
+          onboardingComplete: false,
+          assessmentSubmitted: false,
+          createdAt: serverTimestamp(),
+        }),
+      ]);
+      setShowCreate(false);
+      setForm({ firstName: "", lastName: "", email: "", username: "", password: "" });
+      setShowPw(false);
+      load();
+      showToast(`Learner created — @${un}`);
+    } catch (e) {
+      console.error(e);
+      setCreateErr(authCreationErrorMessage(e));
+    } finally {
+      setCreating(false);
+    }
   }
 
   async function toggleStatus(id: string, current: boolean) {
@@ -522,12 +664,17 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
   }
 
   async function deleteLearnerAccount(id: string) {
+    const target = learners.find(l => l.id === id);
     try {
-      await Promise.all([
+      const tasks: Promise<unknown>[] = [
         deleteDoc(doc(db, "learners", id)),
         deleteDoc(doc(db, "roadmaps", id)),
         deleteDoc(doc(db, "users", id)),
-      ]);
+      ];
+      if (target?.username) {
+        tasks.push(deleteDoc(doc(db, "usernames", target.username.toLowerCase())));
+      }
+      await Promise.all(tasks);
       setShowDel(null);
       load();
       showToast("Learner deleted from Cloud Firestore");
@@ -641,14 +788,39 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
         </div>
       </div>
 
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Add New Learner" subtitle="Create login credentials"
-        footer={<><BtnO onClick={() => setShowCreate(false)}>Cancel</BtnO><Btn onClick={saveLearner}><i className="ti ti-check" />Create Learner</Btn></>}>
+      <Modal open={showCreate} onClose={() => { setShowCreate(false); setCreateErr(""); }} title="Add New Learner" subtitle="Create login credentials"
+        footer={<><BtnO onClick={() => { setShowCreate(false); setCreateErr(""); }}>Cancel</BtnO><Btn onClick={creating ? undefined : saveLearner} style={{ opacity: creating ? 0.65 : 1 }}><i className="ti ti-check" />{creating ? "Creating…" : "Create Learner"}</Btn></>}>
         <div className="two-col-grid">
           <FG label="First Name *"><input style={inputStyle} value={form.firstName} onChange={e => setForm(f => ({...f, firstName: e.target.value}))} placeholder="First name" /></FG>
           <FG label="Last Name *"><input style={inputStyle} value={form.lastName} onChange={e => setForm(f => ({...f, lastName: e.target.value}))} placeholder="Last name" /></FG>
         </div>
         <FG label="Email *"><input style={inputStyle} type="email" value={form.email} onChange={e => setForm(f => ({...f, email: e.target.value}))} placeholder="learner@email.com" /></FG>
         <FG label="Username"><input style={inputStyle} value={form.username} onChange={e => setForm(f => ({...f, username: e.target.value}))} placeholder="Auto-generated from name" /><div style={{ fontSize: 13, color: "var(--g400)", marginTop: 4 }}>Leave blank to auto-generate</div></FG>
+        <FG label="Password">
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div style={{ position: "relative", flex: 1 }}>
+              <input
+                style={{ ...inputStyle, paddingRight: 36 }}
+                type={showPw ? "text" : "password"}
+                value={form.password}
+                onChange={e => { setForm(f => ({ ...f, password: e.target.value })); setCreateErr(""); }}
+                placeholder="Min 6 chars (blank = auto)"
+              />
+              <button type="button" onClick={() => setShowPw(p => !p)} aria-label={showPw ? "Hide password" : "Show password"} style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--g400)", cursor: "pointer", padding: 4 }}>
+                <i className={`ti ${showPw ? "ti-eye-off" : "ti-eye"}`} style={{ fontSize: 16 }} />
+              </button>
+            </div>
+            <button type="button" onClick={() => { setForm(f => ({ ...f, password: generateStrongPassword() })); setShowPw(true); setCreateErr(""); }} style={{ ...btnO, ...btnSm, flexShrink: 0 }}>
+              <i className="ti ti-refresh" />Generate
+            </button>
+          </div>
+          <div style={{ fontSize: 12, color: "var(--g400)", marginTop: 4 }}>Used for first sign-in (leave blank to auto-generate)</div>
+        </FG>
+        {createErr && (
+          <div role="alert" style={{ padding: "8px 11px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--rs)", color: "var(--red)", fontSize: 13, fontWeight: 600 }}>
+            {createErr}
+          </div>
+        )}
       </Modal>
 
       <Modal open={!!showReset} onClose={() => setShowReset(null)} title="Reset Password" subtitle={`Generate new credentials for ${showReset?.name}`}
@@ -751,12 +923,7 @@ function CoursesTab({ showToast }: { showToast: (m: string) => void }) {
   const [formErr, setFormErr] = useState("");
   const [form, setForm] = useState({
     title: "",
-    defaultGoal: "",
-    duration: "8–12 weeks",
-    level: "Beginner -> Job Ready",
     description: "",
-    topicsText: "",
-    skillsText: "",
     themeIdx: 0,
   });
 
@@ -778,12 +945,7 @@ function CoursesTab({ showToast }: { showToast: (m: string) => void }) {
     setFormErr("");
     setForm({
       title: "",
-      defaultGoal: "",
-      duration: "8–12 weeks",
-      level: "Beginner -> Job Ready",
       description: "",
-      topicsText: "",
-      skillsText: "",
       themeIdx: 0,
     });
     setShowModal(true);
@@ -795,12 +957,7 @@ function CoursesTab({ showToast }: { showToast: (m: string) => void }) {
     setFormErr("");
     setForm({
       title: c.title,
-      defaultGoal: c.defaultGoal,
-      duration: c.duration,
-      level: c.level,
       description: c.description,
-      topicsText: c.topics.join(", "),
-      skillsText: c.recommendedSkills.join(", "),
       themeIdx: matchedTheme >= 0 ? matchedTheme : 0,
     });
     setShowModal(true);
@@ -850,8 +1007,8 @@ function CoursesTab({ showToast }: { showToast: (m: string) => void }) {
       return;
     }
     const theme = COURSE_THEMES[form.themeIdx] ?? COURSE_THEMES[0];
-    const topics = form.topicsText.split(",").map((s) => s.trim()).filter(Boolean);
-    const recommendedSkills = form.skillsText.split(",").map((s) => s.trim()).filter(Boolean);
+    const topics = editCourse ? editCourse.topics : [];
+    const recommendedSkills = editCourse ? editCourse.recommendedSkills : [];
     const keywords = Array.from(new Set([
       ...title.toLowerCase().split(/\s+/).filter((w) => w.length >= 2),
       ...recommendedSkills.slice(0, 3).map((s) => s.toLowerCase()),
@@ -863,12 +1020,12 @@ function CoursesTab({ showToast }: { showToast: (m: string) => void }) {
       const payload = {
         title,
         shortLabel: title.slice(0, 22),
-        defaultGoal: form.defaultGoal.trim() || `Master ${title}`,
+        defaultGoal: editCourse?.defaultGoal || `Master ${title}`,
         icon: theme.icon,
         badgeColor: theme.badgeColor,
         badgeBg: theme.badgeBg,
-        level: form.level.trim() || "Mentored Track",
-        duration: form.duration.trim() || "8–12 weeks",
+        level: editCourse?.level || "Mentored Track",
+        duration: editCourse?.duration || "Self-paced",
         description,
         topics,
         recommendedSkills,
@@ -993,25 +1150,8 @@ function CoursesTab({ showToast }: { showToast: (m: string) => void }) {
         <FG label="Course Title *">
           <input style={inputStyle} value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="e.g. AI Engineering" />
         </FG>
-        <FG label="Default Career Goal">
-          <input style={inputStyle} value={form.defaultGoal} onChange={e => setForm(f => ({ ...f, defaultGoal: e.target.value }))} placeholder="e.g. Become an AI Engineer" />
-        </FG>
-        <div className="two-col-grid">
-          <FG label="Duration">
-            <input style={inputStyle} value={form.duration} onChange={e => setForm(f => ({ ...f, duration: e.target.value }))} placeholder="e.g. 10 weeks" />
-          </FG>
-          <FG label="Level">
-            <input style={inputStyle} value={form.level} onChange={e => setForm(f => ({ ...f, level: e.target.value }))} placeholder="e.g. Beginner -> Job Ready" />
-          </FG>
-        </div>
         <FG label="Course Description *">
-          <textarea style={{ ...inputStyle, minHeight: 75, resize: "vertical" }} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Briefly describe what learners will master in this course…" />
-        </FG>
-        <FG label="Topics / Modules (comma-separated)">
-          <input style={inputStyle} value={form.topicsText} onChange={e => setForm(f => ({ ...f, topicsText: e.target.value }))} placeholder="e.g. Prompt Engineering, RAG Systems, Eval Pipelines" />
-        </FG>
-        <FG label="Recommended Skills (comma-separated)">
-          <input style={inputStyle} value={form.skillsText} onChange={e => setForm(f => ({ ...f, skillsText: e.target.value }))} placeholder="e.g. Python, APIs, SQL" />
+          <textarea style={{ ...inputStyle, minHeight: 80, resize: "vertical" }} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Briefly describe what learners will learn in this course…" />
         </FG>
         <FG label="Color Theme">
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { signInWithEmailAndPassword } from "firebase/auth";
-import { auth } from "../../../lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
+import { auth, db } from "../../../lib/firebase";
 import { useAuth, dashboardPath } from "../../../lib/auth-context";
 
 export default function LoginPage() {
@@ -31,7 +32,18 @@ export default function LoginPage() {
       return;
     }
     setSubmitting(true);
-    const email = username.includes("@") ? username.trim() : `${username.trim().toLowerCase()}@mentorpath.com`;
+    const raw = username.trim();
+    let email = raw.includes("@") ? raw : `${raw.toLowerCase()}@mentorpath.com`;
+    if (!raw.includes("@")) {
+      try {
+        const lookupSnap = await getDoc(doc(db, "usernames", raw.toLowerCase()));
+        if (lookupSnap.exists() && typeof lookupSnap.data().email === "string") {
+          email = lookupSnap.data().email;
+        }
+      } catch {
+        // Fallback to default domain
+      }
+    }
     try {
       await signInWithEmailAndPassword(auth, email, password);
       // AuthProvider will pick up the user and redirect via useEffect above

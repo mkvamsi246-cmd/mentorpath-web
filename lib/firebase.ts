@@ -1,5 +1,11 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, connectAuthEmulator } from "firebase/auth";
+import {
+  getAuth,
+  connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut as firebaseSignOut,
+} from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import { getStorage, connectStorageEmulator } from "firebase/storage";
 
@@ -24,9 +30,34 @@ if (typeof window !== "undefined" && process.env.NEXT_PUBLIC_USE_EMULATOR === "t
     connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });
     connectFirestoreEmulator(db, host, 8080);
     connectStorageEmulator(storage, host, 9199);
-  } catch (e) {
+  } catch {
     // Already connected
   }
+}
+
+export async function createAuthUserAsAdmin(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<string> {
+  const appName = "AdminUserProvisioner";
+  const existing = getApps().find((a) => a.name === appName);
+  const secondaryApp = existing ?? initializeApp(firebaseConfig, appName);
+  const secondaryAuth = getAuth(secondaryApp);
+  if (typeof window !== "undefined" && process.env.NEXT_PUBLIC_USE_EMULATOR === "true") {
+    const host = window.location.hostname;
+    try {
+      connectAuthEmulator(secondaryAuth, `http://${host}:9099`, { disableWarnings: true });
+    } catch {
+      // Already connected
+    }
+  }
+  const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+  if (displayName.trim()) {
+    await updateProfile(cred.user, { displayName: displayName.trim() });
+  }
+  await firebaseSignOut(secondaryAuth);
+  return cred.user.uid;
 }
 
 export default app;
