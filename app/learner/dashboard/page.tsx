@@ -15,6 +15,8 @@ import {
   buildNotificationPayload, formatDateOnly, formatInterviewTime, getJoinWindow, platformLabel,
   toDateSafe, validateMeetingLink,
 } from "../../../lib/interview";
+import ResourceViewerModal from "../../../components/ResourceViewerModal";
+import { loadResourcePreview, ResourcePreviewResult, ResourcePreviewTarget } from "../../../lib/vault-files";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface LearnerDoc {
@@ -50,6 +52,10 @@ interface RoadmapItem {
   status?: "todo" | "inprog" | "done";
   meta?: string;
   url?: string;
+  vaultId?: string;
+  articleContent?: string;
+  hasUploadedFile?: boolean;
+  fileName?: string;
   addedByMentorId?: string;
   addedByMentorName?: string;
   completedNotified?: boolean;
@@ -169,6 +175,30 @@ export default function LearnerDashboard() {
 
   const [toastMsg, setToastMsg] = useState("");
   const [toastVisible, setToastVisible] = useState(false);
+
+  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerPreview, setViewerPreview] = useState<ResourcePreviewResult | null>(null);
+  const [viewerError, setViewerError] = useState("");
+
+  async function openResourcePreview(target: ResourcePreviewTarget) {
+    setViewerError("");
+    setViewerPreview(null);
+    setViewerLoading(true);
+    try {
+      const res = await loadResourcePreview(target);
+      setViewerPreview(res);
+    } catch (err) {
+      console.error(err);
+      setViewerError(err instanceof Error ? err.message : "Could not load resource.");
+    }
+    setViewerLoading(false);
+  }
+
+  function closeResourcePreview() {
+    setViewerLoading(false);
+    setViewerPreview(null);
+    setViewerError("");
+  }
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -1044,6 +1074,24 @@ export default function LearnerDashboard() {
                         </div>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+                        {(item.type === "pdf" || item.type === "article" || item.hasUploadedFile || Boolean(item.articleContent)) && (
+                          <button
+                            type="button"
+                            onClick={() => void openResourcePreview({
+                              id: item.id,
+                              vaultId: item.vaultId,
+                              title: item.title,
+                              type: item.type,
+                              url: item.url,
+                              articleContent: item.articleContent,
+                              hasUploadedFile: item.hasUploadedFile,
+                              fileName: item.fileName,
+                            })}
+                            style={{ background: "transparent", color: "var(--navy)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "5px 9px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
+                          >
+                            <i className="ti ti-eye" style={{ fontSize: 13 }} />View
+                          </button>
+                        )}
                         {item.url && /^https?:\/\//i.test(item.url) && (
                           <a
                             href={item.url}
@@ -1138,6 +1186,15 @@ export default function LearnerDashboard() {
           )}
         </div>
       </div>
+
+      {(viewerLoading || viewerPreview || viewerError) && (
+        <ResourceViewerModal
+          loading={viewerLoading}
+          preview={viewerPreview}
+          error={viewerError}
+          onClose={closeResourcePreview}
+        />
+      )}
 
       <Toast msg={toastMsg} visible={toastVisible} />
       <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>

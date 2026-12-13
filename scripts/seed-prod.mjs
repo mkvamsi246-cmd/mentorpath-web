@@ -137,8 +137,8 @@ const VAULT_ITEMS = [
   { id: "l3", type: "link",    title: "UX Design Principles",              meta: "NN/g",       url: "https://nngroup.com",            active: true,  order: 6 },
   { id: "p1", type: "pdf",     title: "Career Transition Guide",           meta: "2.4 MB",     url: "",                               active: true,  order: 7 },
   { id: "p2", type: "pdf",     title: "Interview Preparation Handbook",    meta: "1.8 MB",     url: "",                               active: true,  order: 8 },
-  { id: "a1", type: "article", title: "From Engineer to PM: A Real Story", meta: "Mar 2026",   url: "",                               active: true,  order: 9 },
-  { id: "a2", type: "article", title: "How to Ace the BA Interview",       meta: "Apr 2026",   url: "",                               active: false, order: 10 },
+  { id: "a1", type: "article", title: "From Engineer to PM: A Real Story", meta: "Mar 2026",   url: "", fileName: "engineer-to-pm-story.txt", articleContent: "From Engineer to Product Manager: Key Lessons\n\n1. Shift from 'How do we build this?' to 'What problem matters most to users and why now?'\n2. Pair quantitative funnel metrics with 5-10 customer interviews every sprint.\n3. Write clear, one-page PRDs focusing on problem statement, success metrics, non-goals, and risks.\n4. Build trust with engineering and design through shared context rather than top-down directives.", active: true,  order: 9 },
+  { id: "a2", type: "article", title: "How to Ace the BA Interview",       meta: "Apr 2026",   url: "", fileName: "ba-interview-guide.txt", articleContent: "Business Analysis Interview Checklist\n\n- Clarify ambiguous stakeholder goals before proposing solutions.\n- Structure process flows step-by-step (As-Is vs To-Be).\n- Quantify impact with baseline and target KPIs.\n- Practice SQL joins, grouping, and acceptance criteria in Given/When/Then format.", active: false, order: 10 },
 ];
 
 const PAIRS = [
@@ -256,12 +256,15 @@ async function seed() {
   console.log("\n── vault collection ─────────────────────");
   for (const v of VAULT_ITEMS) {
     log(`vault/${v.id}`);
-    await patchDoc(`vault/${v.id}`, {
+    const vFields = {
       type: str(v.type), contentType: str(v.type), title: str(v.title),
       meta: str(v.meta || ""), url: str(v.url || ""),
       active: bool(v.active), status: str(v.active ? "active" : "inactive"),
       order: int(v.order),
-    }, adminToken);
+    };
+    if (v.articleContent) vFields.articleContent = str(v.articleContent);
+    if (v.fileName) vFields.fileName = str(v.fileName);
+    await patchDoc(`vault/${v.id}`, vFields, adminToken);
     ok();
   }
 

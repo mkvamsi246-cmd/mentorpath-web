@@ -15,6 +15,8 @@ import {
   buildNotificationPayload, toDateSafe, toLocalDateInputValue,
   toLocalDateTimeInputValue, parseLocalDateTimeInput, formatDateOnly,
 } from "../../../lib/interview";
+import ResourceViewerModal from "../../../components/ResourceViewerModal";
+import { loadResourcePreview, ResourcePreviewResult, ResourcePreviewTarget } from "../../../lib/vault-files";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface Learner {
@@ -51,6 +53,9 @@ interface VaultItem {
   title: string;
   meta?: string;
   url?: string;
+  articleContent?: string;
+  hasUploadedFile?: boolean;
+  fileName?: string;
   active?: boolean;
 }
 
@@ -62,6 +67,10 @@ interface RoadmapItem {
   status?: "todo" | "inprog" | "done";
   meta?: string;
   url?: string;
+  vaultId?: string;
+  articleContent?: string;
+  hasUploadedFile?: boolean;
+  fileName?: string;
   addedByMentorId?: string;
   addedByMentorName?: string;
   completedNotified?: boolean;
@@ -83,6 +92,9 @@ function normalizeVaultDoc(id: string, raw: Record<string, unknown>): VaultItem 
     title: String(raw.title ?? ""),
     meta: typeof raw.meta === "string" ? raw.meta : undefined,
     url: typeof raw.url === "string" ? raw.url : undefined,
+    articleContent: typeof raw.articleContent === "string" ? raw.articleContent : undefined,
+    hasUploadedFile: typeof raw.hasUploadedFile === "boolean" ? raw.hasUploadedFile : undefined,
+    fileName: typeof raw.fileName === "string" ? raw.fileName : undefined,
     active,
   };
 }
@@ -383,6 +395,29 @@ function RoadmapProgressModal({
   const [adding, setAdding] = useState(false);
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
   const [addError, setAddError] = useState("");
+  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerPreview, setViewerPreview] = useState<ResourcePreviewResult | null>(null);
+  const [viewerError, setViewerError] = useState("");
+
+  async function openResourcePreview(target: ResourcePreviewTarget) {
+    setViewerError("");
+    setViewerPreview(null);
+    setViewerLoading(true);
+    try {
+      const res = await loadResourcePreview(target);
+      setViewerPreview(res);
+    } catch (err) {
+      console.error(err);
+      setViewerError(err instanceof Error ? err.message : "Could not load resource.");
+    }
+    setViewerLoading(false);
+  }
+
+  function closeResourcePreview() {
+    setViewerLoading(false);
+    setViewerPreview(null);
+    setViewerError("");
+  }
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -434,12 +469,16 @@ function RoadmapProgressModal({
         const currItems: RoadmapItem[] = Array.isArray(rmData.items) ? rmData.items : [];
         const newItem: RoadmapItem = {
           id: `${vaultChoice.id}_${Date.now().toString(36)}`,
+          vaultId: vaultChoice.id,
           title: vaultChoice.title,
           type: vaultChoice.type,
           targetDate: resourceDate || "",
           status: "todo",
           ...(vaultChoice.meta ? { meta: vaultChoice.meta } : {}),
           ...(vaultChoice.url && /^https?:\/\//i.test(vaultChoice.url) ? { url: vaultChoice.url } : {}),
+          ...(vaultChoice.hasUploadedFile ? { hasUploadedFile: true } : {}),
+          ...(vaultChoice.fileName ? { fileName: vaultChoice.fileName } : {}),
+          ...(vaultChoice.articleContent ? { articleContent: vaultChoice.articleContent } : {}),
           addedByMentorId: currentUserId,
           addedByMentorName: currentUserName,
         };
@@ -582,7 +621,25 @@ function RoadmapProgressModal({
                           {addedBy && <span>{item.targetDate ? "· " : ""}Added by {addedBy}</span>}
                         </div>
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
+                        {(item.type === "pdf" || item.type === "article" || item.hasUploadedFile || Boolean(item.articleContent)) && (
+                          <button
+                            type="button"
+                            onClick={() => void openResourcePreview({
+                              id: item.id,
+                              vaultId: item.vaultId,
+                              title: item.title,
+                              type: item.type,
+                              url: item.url,
+                              articleContent: item.articleContent,
+                              hasUploadedFile: item.hasUploadedFile,
+                              fileName: item.fileName,
+                            })}
+                            style={{ background: "transparent", color: "var(--navy)", border: "1px solid var(--g200)", borderRadius: 5, padding: "3px 7px", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 3 }}
+                          >
+                            <i className="ti ti-eye" style={{ fontSize: 12 }} />View
+                          </button>
+                        )}
                         {item.url && /^https?:\/\//i.test(item.url) && (
                           <a
                             href={item.url}
@@ -685,6 +742,14 @@ function RoadmapProgressModal({
           </button>
         </div>
       </div>
+      {(viewerLoading || viewerPreview || viewerError) && (
+        <ResourceViewerModal
+          loading={viewerLoading}
+          preview={viewerPreview}
+          error={viewerError}
+          onClose={closeResourcePreview}
+        />
+      )}
     </div>
   );
 }
@@ -753,6 +818,31 @@ function MentorDashboard() {
   // Toast
   const [toastMsg, setToastMsg] = useState("");
   const [toastVisible, setToastVisible] = useState(false);
+
+  // Resource viewer
+  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerPreview, setViewerPreview] = useState<ResourcePreviewResult | null>(null);
+  const [viewerError, setViewerError] = useState("");
+
+  async function openResourcePreview(target: ResourcePreviewTarget) {
+    setViewerError("");
+    setViewerPreview(null);
+    setViewerLoading(true);
+    try {
+      const res = await loadResourcePreview(target);
+      setViewerPreview(res);
+    } catch (err) {
+      console.error(err);
+      setViewerError(err instanceof Error ? err.message : "Could not load resource.");
+    }
+    setViewerLoading(false);
+  }
+
+  function closeResourcePreview() {
+    setViewerLoading(false);
+    setViewerPreview(null);
+    setViewerError("");
+  }
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -931,11 +1021,15 @@ function MentorDashboard() {
     } else {
       next.set(item.id, {
         id: item.id,
+        vaultId: item.id,
         title: item.title,
         type: item.type,
         targetDate: "",
         ...(item.meta ? { meta: item.meta } : {}),
         ...(item.url && /^https?:\/\//i.test(item.url) ? { url: item.url } : {}),
+        ...(item.hasUploadedFile ? { hasUploadedFile: true } : {}),
+        ...(item.fileName ? { fileName: item.fileName } : {}),
+        ...(item.articleContent ? { articleContent: item.articleContent } : {}),
       });
     }
     setSelectedItems(next);
@@ -1633,6 +1727,27 @@ function MentorDashboard() {
                         <i className={`ti ${vaultIcon[item.type]}`} />
                       </div>
                       <span style={{ fontSize: 14, fontWeight: 600, color: "var(--g900)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
+                      {(item.type === "pdf" || item.type === "article" || item.hasUploadedFile || Boolean(item.articleContent)) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void openResourcePreview({
+                              id: item.id,
+                              vaultId: item.id,
+                              title: item.title,
+                              type: item.type,
+                              url: item.url,
+                              articleContent: item.articleContent,
+                              hasUploadedFile: item.hasUploadedFile,
+                              fileName: item.fileName,
+                            });
+                          }}
+                          style={{ background: "transparent", color: "var(--navy)", border: "1px solid var(--g200)", borderRadius: 4, padding: "2px 6px", fontSize: 12, fontWeight: 600, cursor: "pointer", flexShrink: 0 }}
+                        >
+                          View
+                        </button>
+                      )}
                       {sel && <i className="ti ti-check" style={{ color: "var(--navy)", fontSize: 14, flexShrink: 0 }} />}
                     </div>
                   );
@@ -2440,11 +2555,31 @@ function MentorDashboard() {
                           <div style={{ fontSize: 15, fontWeight: 600, color: "var(--g900)" }}>{item.title}</div>
                           {item.meta && <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 2 }}>{item.meta}</div>}
                         </div>
-                        {item.url && /^https?:\/\//i.test(item.url) && (
-                          <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ background: "transparent", color: "var(--g500)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "4px 9px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4, textDecoration: "none" }}>
-                            <i className="ti ti-external-link" style={{ fontSize: 11 }} />Open
-                          </a>
-                        )}
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                          {(item.type === "pdf" || item.type === "article" || item.hasUploadedFile || Boolean(item.articleContent)) && (
+                            <button
+                              type="button"
+                              onClick={() => void openResourcePreview({
+                                id: item.id,
+                                vaultId: item.id,
+                                title: item.title,
+                                type: item.type,
+                                url: item.url,
+                                articleContent: item.articleContent,
+                                hasUploadedFile: item.hasUploadedFile,
+                                fileName: item.fileName,
+                              })}
+                              style={{ background: "transparent", color: "var(--navy)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "4px 9px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
+                            >
+                              <i className="ti ti-eye" style={{ fontSize: 12 }} />View
+                            </button>
+                          )}
+                          {item.url && /^https?:\/\//i.test(item.url) && (
+                            <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ background: "transparent", color: "var(--g500)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "4px 9px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4, textDecoration: "none" }}>
+                              <i className="ti ti-external-link" style={{ fontSize: 11 }} />Open
+                            </a>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -2565,6 +2700,15 @@ function MentorDashboard() {
           saving={interviewSaving}
           onClose={() => setInterviewModalTarget(null)}
           onSubmit={handleSaveInterview}
+        />
+      )}
+
+      {(viewerLoading || viewerPreview || viewerError) && (
+        <ResourceViewerModal
+          loading={viewerLoading}
+          preview={viewerPreview}
+          error={viewerError}
+          onClose={closeResourcePreview}
         />
       )}
 

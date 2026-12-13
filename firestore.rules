@@ -52,6 +52,7 @@ service cloud.firestore {
     match /mentors/{id}   { allow read: if signedIn(); allow write: if isAdmin(); }
     match /questions/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
     match /vault/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /vaultFiles/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
 
     match /config/{id}      { allow read, write: if isAdmin(); }
     match /pairs/{id}       { allow read, write: if isAdmin(); }

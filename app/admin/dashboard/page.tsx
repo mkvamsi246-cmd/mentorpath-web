@@ -8,12 +8,17 @@ import {
 } from "firebase/firestore";
 import { db } from "../../../lib/firebase";
 import { useToday } from "../../../lib/use-today";
+import ResourceViewerModal from "../../../components/ResourceViewerModal";
+import {
+  MAX_PDF_UPLOAD_BYTES, MAX_TEXT_UPLOAD_BYTES, ResourcePreviewResult,
+  formatFileBytes, loadResourcePreview, readFileAsDataUrl,
+} from "../../../lib/vault-files";
 
 /* ── Types ── */
 interface Mentor { id: string; name: string; username: string; email: string; expertise: string; learnerCount: number; status: string; bio?: string; }
 interface Learner { id: string; name: string; username: string; goal: string; mentorName: string | null; status: string; progress: number; }
 interface Question { id: string; type: "mcq" | "written"; text: string; choices?: string[]; correctIndex?: number; order: number; }
-interface VaultItem { id: string; contentType: "video" | "link" | "pdf" | "article"; title: string; url?: string; meta?: string; articleContent?: string; status: string; order: number; }
+interface VaultItem { id: string; contentType: "video" | "link" | "pdf" | "article"; title: string; url?: string; meta?: string; articleContent?: string; hasUploadedFile?: boolean; fileName?: string; status: string; order: number; }
 interface Stats { totalMentors: number; totalLearners: number; activePairs: number; pendingReview: number; mentorsDelta: string; learnersDelta: string; activePairsNote: string; pendingNote: string; }
 interface Pair { id: string; learnerName: string; initials: string; avatarColor: string; goal: string; mentorName: string; progress: number; status: "Active" | "Pending"; order: number; }
 interface ActivityItem { id: string; text: string; timeAgo: string; dotColor: string; order: number; }
@@ -925,6 +930,13 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
   const [editItem, setEditItem] = useState<VaultItem | null>(null);
   const [showDel, setShowDel] = useState<VaultItem | null>(null);
   const [form, setForm] = useState({ contentType: "video" as VaultItem["contentType"], title: "", url: "", meta: "", articleContent: "" });
+  const [pendingPdfDataUrl, setPendingPdfDataUrl] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [savingVault, setSavingVault] = useState(false);
+  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerPreview, setViewerPreview] = useState<ResourcePreviewResult | null>(null);
+  const [viewerError, setViewerError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -942,6 +954,8 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
           url: typeof raw.url === "string" ? raw.url : "",
           meta: typeof raw.meta === "string" ? raw.meta : "",
           articleContent: typeof raw.articleContent === "string" ? raw.articleContent : "",
+          hasUploadedFile: raw.hasUploadedFile === true,
+          fileName: typeof raw.fileName === "string" ? raw.fileName : "",
           status: st,
           order: typeof raw.order === "number" ? raw.order : 99,
         } as VaultItem;
@@ -971,7 +985,10 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
 
   async function deleteVaultItem(id: string) {
     try {
-      await deleteDoc(doc(db, "vault", id));
+      await Promise.all([
+        deleteDoc(doc(db, "vault", id)),
+        deleteDoc(doc(db, "vaultFiles", id)).catch(() => {}),
+      ]);
       setShowDel(null);
       load();
       showToast("Vault item deleted from Cloud Firestore");
@@ -981,36 +998,147 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
     }
   }
 
+  async function handlePdfFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setFileError("");
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setFileError("Please select a .pdf file.");
+      return;
+    }
+    if (file.size > MAX_PDF_UPLOAD_BYTES) {
+      setFileError(`PDF is ${formatFileBytes(file.size)}. Max upload size is ${formatFileBytes(MAX_PDF_UPLOAD_BYTES)} (or paste an external HTTPS PDF link below).`);
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setPendingPdfDataUrl(dataUrl);
+      setFileName(file.name);
+      setForm(f => ({
+        ...f,
+        title: f.title.trim() ? f.title : file.name.replace(/\.pdf$/i, ""),
+        meta: f.meta.trim() ? f.meta : formatFileBytes(file.size),
+      }));
+    } catch {
+      setFileError("Could not read PDF file.");
+    }
+  }
+
+  async function handleTextFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setFileError("");
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_TEXT_UPLOAD_BYTES) {
+      setFileError(`Text file is ${formatFileBytes(file.size)}. Max size is ${formatFileBytes(MAX_TEXT_UPLOAD_BYTES)}.`);
+      return;
+    }
+    try {
+      const text = await file.text();
+      setFileName(file.name);
+      setForm(f => ({
+        ...f,
+        title: f.title.trim() ? f.title : file.name.replace(/\.(txt|md)$/i, ""),
+        articleContent: text,
+        meta: f.meta.trim() ? f.meta : formatFileBytes(file.size),
+      }));
+    } catch {
+      setFileError("Could not read text file.");
+    }
+  }
+
   async function saveItem() {
     if (!form.title.trim()) { showToast("Please enter a title"); return; }
-    const data = {
-      contentType: form.contentType,
-      type: form.contentType,
-      title: form.title.trim(),
-      url: form.url,
-      meta: form.meta,
-      articleContent: form.articleContent,
-      status: editItem?.status ?? "active",
-      active: (editItem?.status ?? "active") !== "inactive",
-      order: editItem?.order ?? items.length + 1,
-    };
-    if (editItem) {
-      await updateDoc(doc(db, "vault", editItem.id), data);
-      showToast("Vault item updated");
-    } else {
-      await setDoc(doc(db, "vault", `vault_${Date.now()}`), data);
-      showToast("Content added to vault");
+    if (fileError) { showToast(fileError); return; }
+    setSavingVault(true);
+    try {
+      const targetId = editItem ? editItem.id : `vault_${Date.now()}`;
+      const hasUploaded = form.contentType === "pdf" && (Boolean(pendingPdfDataUrl) || Boolean(editItem?.hasUploadedFile));
+      const data = {
+        contentType: form.contentType,
+        type: form.contentType,
+        title: form.title.trim(),
+        url: form.url,
+        meta: form.meta,
+        articleContent: form.articleContent,
+        hasUploadedFile: hasUploaded,
+        ...(fileName || editItem?.fileName ? { fileName: fileName || editItem?.fileName } : {}),
+        status: editItem?.status ?? "active",
+        active: (editItem?.status ?? "active") !== "inactive",
+        order: editItem?.order ?? items.length + 1,
+      };
+      if (form.contentType === "pdf" && pendingPdfDataUrl) {
+        await setDoc(doc(db, "vaultFiles", targetId), {
+          dataUrl: pendingPdfDataUrl,
+          fileName: fileName || `${form.title.trim()}.pdf`,
+          mimeType: "application/pdf",
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (editItem) {
+        await updateDoc(doc(db, "vault", targetId), data);
+        showToast("Vault item updated");
+      } else {
+        await setDoc(doc(db, "vault", targetId), data);
+        showToast("Content added to vault");
+      }
+      setShowAdd(false);
+      setEditItem(null);
+      setPendingPdfDataUrl("");
+      setFileName("");
+      setFileError("");
+      load();
+      setVaultTab(form.contentType as string as typeof vaultTab);
+    } catch (e) {
+      console.error(e);
+      showToast("Could not save vault item");
     }
-    setShowAdd(false); setEditItem(null); load();
-    setVaultTab(form.contentType as string as typeof vaultTab);
+    setSavingVault(false);
+  }
+
+  async function openAdminPreview(item: VaultItem) {
+    setViewerError("");
+    setViewerPreview(null);
+    setViewerLoading(true);
+    try {
+      const res = await loadResourcePreview({
+        id: item.id,
+        vaultId: item.id,
+        title: item.title,
+        type: item.contentType,
+        url: item.url,
+        articleContent: item.articleContent,
+        hasUploadedFile: item.hasUploadedFile,
+        fileName: item.fileName,
+      });
+      if (res.kind === "url") {
+        setViewerLoading(false);
+        window.open(res.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      setViewerPreview(res);
+    } catch (e) {
+      console.error(e);
+      setViewerError("Could not load resource preview.");
+    }
+    setViewerLoading(false);
   }
 
   function openEdit(item: VaultItem) {
-    setEditItem(item); setForm({ contentType: item.contentType, title: item.title, url: item.url ?? "", meta: item.meta ?? "", articleContent: item.articleContent ?? "" }); setShowAdd(true);
+    setEditItem(item);
+    setPendingPdfDataUrl("");
+    setFileName(item.fileName ?? "");
+    setFileError("");
+    setForm({ contentType: item.contentType, title: item.title, url: item.url ?? "", meta: item.meta ?? "", articleContent: item.articleContent ?? "" });
+    setShowAdd(true);
   }
 
   function openAdd() {
-    setEditItem(null); setForm({ contentType: currentType, title: "", url: "", meta: "", articleContent: "" }); setShowAdd(true);
+    setEditItem(null);
+    setPendingPdfDataUrl("");
+    setFileName("");
+    setFileError("");
+    setForm({ contentType: currentType, title: "", url: "", meta: "", articleContent: "" });
+    setShowAdd(true);
   }
 
   const metaPlaceholder: Record<string, string> = { video: "e.g. 45 min", link: "e.g. Source name", pdf: "e.g. 2.4 MB", article: "" };
@@ -1066,6 +1194,11 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
                 </div>
               </div>
               <div style={{ display: "flex", gap: 4, flexShrink: 0, flexWrap: "wrap" }}>
+                {(item.contentType === "pdf" || item.contentType === "article" || (item.url && /^https?:\/\//i.test(item.url))) && (
+                  <button type="button" onClick={() => void openAdminPreview(item)} style={{ background: "transparent", border: "1px solid #bfdbfe", borderRadius: 5, color: "var(--info)", cursor: "pointer", padding: "4px 7px", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 3 }}>
+                    <i className="ti ti-eye" style={{ fontSize: 12 }} />View
+                  </button>
+                )}
                 <button onClick={() => openEdit(item)} style={{ background: "transparent", border: "1px solid var(--g200)", borderRadius: 5, color: "var(--g400)", cursor: "pointer", padding: "4px 7px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3 }}><i className="ti ti-edit" style={{ fontSize: 12 }} />Edit</button>
                 <button onClick={() => toggleItem(item.id, item.status)} style={{ background: "transparent", border: `1px solid ${item.status !== "inactive" ? "#fcd34d" : "#86efac"}`, borderRadius: 5, color: item.status !== "inactive" ? "var(--am)" : "var(--green)", cursor: "pointer", padding: "4px 7px", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 3 }}>
                   <i className={`ti ${item.status !== "inactive" ? "ti-eye-off" : "ti-eye"}`} style={{ fontSize: 12 }} />{item.status !== "inactive" ? "Deactivate" : "Activate"}
@@ -1090,9 +1223,9 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
 
       {/* Add/Edit Vault Modal */}
       <Modal open={showAdd} onClose={() => { setShowAdd(false); setEditItem(null); }} title={editItem ? "Edit Vault Item" : "Add to Vault"} subtitle="Add a learning resource"
-        footer={<><BtnO onClick={() => { setShowAdd(false); setEditItem(null); }}>Cancel</BtnO><Btn onClick={saveItem}><i className={`ti ${editItem ? "ti-check" : "ti-plus"}`} />{editItem ? "Save Changes" : "Add to Vault"}</Btn></>}>
+        footer={<><BtnO onClick={() => { setShowAdd(false); setEditItem(null); }}>Cancel</BtnO><Btn onClick={savingVault ? undefined : () => void saveItem()} style={{ opacity: savingVault ? 0.6 : 1 }}><i className={`ti ${editItem ? "ti-check" : "ti-plus"}`} />{savingVault ? "Saving…" : editItem ? "Save Changes" : "Add to Vault"}</Btn></>}>
         <FG label="Content Type">
-          <select style={{ ...inputStyle, cursor: "pointer" }} value={form.contentType} onChange={e => setForm(f => ({ ...f, contentType: e.target.value as VaultItem["contentType"] }))}>
+          <select style={{ ...inputStyle, cursor: "pointer" }} value={form.contentType} onChange={e => { setFileError(""); setForm(f => ({ ...f, contentType: e.target.value as VaultItem["contentType"] })); }}>
             <option value="video">YouTube Video</option>
             <option value="link">Website Link</option>
             <option value="pdf">PDF Upload</option>
@@ -1100,16 +1233,60 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
           </select>
         </FG>
         <FG label="Title *"><input style={inputStyle} value={form.title} onChange={e => setForm(f => ({...f, title: e.target.value}))} placeholder="Resource title…" /></FG>
+        {form.contentType === "pdf" && (
+          <FG label={`Upload PDF File (.pdf, max ${formatFileBytes(MAX_PDF_UPLOAD_BYTES)})`}>
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(e) => void handlePdfFileChange(e)}
+              style={{ ...inputStyle, padding: "6px 10px", cursor: "pointer" }}
+            />
+            {(fileName || editItem?.hasUploadedFile) && (
+              <div style={{ fontSize: 13, color: "var(--green)", fontWeight: 600, marginTop: 5 }}>
+                <i className="ti ti-file-check" style={{ marginRight: 4 }} />
+                Attached: {fileName || "PDF uploaded"}
+              </div>
+            )}
+          </FG>
+        )}
         {form.contentType !== "article" && (
-          <FG label={urlLabel[form.contentType]}><input style={inputStyle} type="url" value={form.url} onChange={e => setForm(f => ({...f, url: e.target.value}))} placeholder="https://…" /></FG>
+          <FG label={form.contentType === "pdf" ? "Or Paste External PDF URL (optional)" : urlLabel[form.contentType]}><input style={inputStyle} type="url" value={form.url} onChange={e => setForm(f => ({...f, url: e.target.value}))} placeholder="https://…" /></FG>
         )}
         {form.contentType === "article" && (
-          <FG label="Article Content"><textarea style={{ ...inputStyle, resize: "vertical", minHeight: 100 }} value={form.articleContent} onChange={e => setForm(f => ({...f, articleContent: e.target.value}))} placeholder="Write article here…" /></FG>
+          <>
+            <FG label={`Upload Text File (.txt / .md, max ${formatFileBytes(MAX_TEXT_UPLOAD_BYTES)})`}>
+              <input
+                type="file"
+                accept=".txt,.md,text/plain,text/markdown"
+                onChange={(e) => void handleTextFileChange(e)}
+                style={{ ...inputStyle, padding: "6px 10px", cursor: "pointer" }}
+              />
+              {fileName && (
+                <div style={{ fontSize: 13, color: "var(--green)", fontWeight: 600, marginTop: 5 }}>
+                  <i className="ti ti-file-text" style={{ marginRight: 4 }} />
+                  Loaded: {fileName}
+                </div>
+              )}
+            </FG>
+            <FG label="Article / Text Content"><textarea style={{ ...inputStyle, resize: "vertical", minHeight: 120 }} value={form.articleContent} onChange={e => setForm(f => ({...f, articleContent: e.target.value}))} placeholder="Write text here or upload a .txt / .md file above…" /></FG>
+          </>
         )}
         {form.contentType !== "article" && (
           <FG label={metaPlaceholder[form.contentType] ? "Duration / Source / Size" : ""}><input style={inputStyle} value={form.meta} onChange={e => setForm(f => ({...f, meta: e.target.value}))} placeholder={metaPlaceholder[form.contentType]} /></FG>
         )}
+        {fileError && (
+          <div role="alert" style={{ padding: "8px 11px", background: "var(--rp)", border: "1px solid #fecaca", borderRadius: "var(--rs)", color: "var(--red)", fontSize: 13, fontWeight: 600 }}>
+            {fileError}
+          </div>
+        )}
       </Modal>
+
+      <ResourceViewerModal
+        loading={viewerLoading}
+        preview={viewerPreview}
+        error={viewerError}
+        onClose={() => { setViewerPreview(null); setViewerError(""); setViewerLoading(false); }}
+      />
     </>
   );
 }
