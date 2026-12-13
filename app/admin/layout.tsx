@@ -10,20 +10,20 @@ import { auth } from "../../lib/firebase";
 const NAV = [
   {
     section: "OVERVIEW",
-    items: [{ label: "Dashboard", href: "/admin/dashboard", icon: "ti-layout-dashboard", tab: null }],
+    items: [{ label: "Dashboard", href: "/admin/dashboard/", icon: "ti-layout-dashboard", tab: null }],
   },
   {
     section: "ACCOUNTS",
     items: [
-      { label: "Mentors", href: "/admin/dashboard?tab=men", icon: "ti-users", tab: "men" },
-      { label: "Learners", href: "/admin/dashboard?tab=lea", icon: "ti-school", tab: "lea" },
+      { label: "Mentors", href: "/admin/dashboard/?tab=men", icon: "ti-users", tab: "men" },
+      { label: "Learners", href: "/admin/dashboard/?tab=lea", icon: "ti-school", tab: "lea" },
     ],
   },
   {
     section: "CONTENT",
     items: [
-      { label: "Assessments", href: "/admin/dashboard?tab=ass", icon: "ti-clipboard-list", tab: "ass" },
-      { label: "Vault", href: "/admin/dashboard?tab=vlt", icon: "ti-database", tab: "vlt" },
+      { label: "Assessments", href: "/admin/dashboard/?tab=ass", icon: "ti-clipboard-list", tab: "ass" },
+      { label: "Vault", href: "/admin/dashboard/?tab=vlt", icon: "ti-database", tab: "vlt" },
     ],
   },
 ];
@@ -43,7 +43,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loading && (!user || user.role !== "admin")) {
-      router.replace("/login");
+      router.replace("/login/");
     }
   }, [loading, user, router]);
 
@@ -73,7 +73,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
 
   async function handleSignOut() {
     await signOut(auth);
-    router.push("/login");
+    router.push("/login/");
   }
 
   return (
@@ -136,12 +136,20 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
               </p>
               {items.map(({ label, href, icon, tab }) => {
                 const currentTab = searchParams.get("tab");
-                const active = pathname === "/admin/dashboard" && (tab === null ? currentTab === null : currentTab === tab);
+                const onAdminDashboard = pathname.startsWith("/admin/dashboard");
+                const active = onAdminDashboard && (tab === null ? currentTab === null : currentTab === tab);
                 return (
                   <Link
                     key={href}
                     href={href}
-                    onClick={() => setDrawerOpen(false)}
+                    prefetch={false}
+                    onClick={(e) => {
+                      setDrawerOpen(false);
+                      if (onAdminDashboard) {
+                        e.preventDefault();
+                        window.history.pushState(null, "", href);
+                      }
+                    }}
                     style={{
                       display: "flex", alignItems: "center", gap: 9, padding: "8px 10px", borderRadius: 6, marginBottom: 1,
                       cursor: "pointer", fontSize: 15, fontWeight: active ? 600 : 450, transition: "all .16s",

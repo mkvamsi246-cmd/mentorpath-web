@@ -637,7 +637,12 @@ function MentorDashboard() {
       : "dashboard";
   const navigateTab = useCallback(
     (tab: "dashboard" | "mylearners" | "alerts" | "notifications" | "vault" | "interviews") => {
-      router.push(tab === "dashboard" ? "/mentor/dashboard" : `/mentor/dashboard?tab=${tab}`);
+      const target = tab === "dashboard" ? "/mentor/dashboard/" : `/mentor/dashboard/?tab=${tab}`;
+      if (typeof window !== "undefined") {
+        window.history.pushState(null, "", target);
+      } else {
+        router.push(target);
+      }
     },
     [router]
   );
@@ -764,7 +769,7 @@ function MentorDashboard() {
   }, [authLoading, user]);
 
   useEffect(() => {
-    if (!authLoading && (!user || user.role !== "mentor")) router.replace("/login");
+    if (!authLoading && (!user || user.role !== "mentor")) router.replace("/login/");
   }, [authLoading, user, router]);
 
   if (authLoading || !user || user.role !== "mentor") return null;
@@ -2331,7 +2336,7 @@ function MentorDashboard() {
                           <div style={{ fontSize: 15, fontWeight: 600, color: "var(--g900)" }}>{item.title}</div>
                           {item.meta && <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 2 }}>{item.meta}</div>}
                         </div>
-                        {item.url && (
+                        {item.url && /^https?:\/\//i.test(item.url) && (
                           <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ background: "transparent", color: "var(--g500)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "4px 9px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4, textDecoration: "none" }}>
                             <i className="ti ti-external-link" style={{ fontSize: 11 }} />Open
                           </a>

@@ -208,7 +208,7 @@ export default function LearnerDashboard() {
   }, [user]);
 
   useEffect(() => { if (!authLoading && user) loadData(); }, [authLoading, user, loadData]);
-  useEffect(() => { if (!authLoading && (!user || user.role !== "learner")) router.replace("/login"); }, [authLoading, user, router]);
+  useEffect(() => { if (!authLoading && (!user || user.role !== "learner")) router.replace("/login/"); }, [authLoading, user, router]);
 
   useEffect(() => {
     if (authLoading || !user || user.role !== "learner") return;
@@ -458,7 +458,7 @@ export default function LearnerDashboard() {
     });
   }
 
-  async function handleSignOut() { await signOut(auth); router.push("/login"); }
+  async function handleSignOut() { await signOut(auth); router.push("/login/"); }
 
   const STEPS_LABEL = ["Career Goal", "Your Skills", "Assessment"];
   const NAV: { section: string; items: { label: string; tab: "home" | "roadmap" | "mentor" | "notifs"; icon: string; badge?: number }[] }[] = [

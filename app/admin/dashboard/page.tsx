@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback, Suspense } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   collection, doc, getDocs, getDoc, setDoc, updateDoc,
   orderBy, query, serverTimestamp
@@ -82,20 +82,11 @@ function Toast({ msg, visible }: { msg: string; visible: boolean }) {
 function AdminDashboard() {
   const today = useToday();
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const [tab, setTab] = useState<"ov" | "men" | "lea" | "ass" | "vlt">("ov");
+  const rawTab = searchParams.get("tab");
+  const tab: "ov" | "men" | "lea" | "ass" | "vlt" =
+    rawTab === "men" || rawTab === "lea" || rawTab === "ass" || rawTab === "vlt" ? rawTab : "ov";
   const [toast, setToast] = useState({ msg: "", visible: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  // Sync tab with ?tab= URL param so sidebar links work
-  useEffect(() => {
-    const t = searchParams.get("tab");
-    if (t === "men" || t === "lea" || t === "ass" || t === "vlt") {
-      setTab(t);
-    } else {
-      setTab("ov");
-    }
-  }, [searchParams]);
 
   function showToast(msg: string) {
     clearTimeout(toastTimer.current);
@@ -128,7 +119,7 @@ function AdminDashboard() {
       {/* Tab bar (inline tabs) */}
       <div className="admin-tabs">
         {(["ov","men","lea","ass","vlt"] as const).map(t => (
-          <button key={t} onClick={() => router.push(t === "ov" ? "/admin/dashboard" : `/admin/dashboard?tab=${t}`)} style={{ padding: "7px 14px", borderRadius: "6px 6px 0 0", border: "1px solid transparent", borderBottom: "none", background: tab === t ? "var(--w)" : "transparent", color: tab === t ? "var(--navy)" : "var(--g500)", fontWeight: tab === t ? 700 : 500, fontFamily: "'DM Sans',sans-serif", fontSize: 15, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}>
+          <button key={t} onClick={() => window.history.pushState(null, "", t === "ov" ? "/admin/dashboard/" : `/admin/dashboard/?tab=${t}`)} style={{ padding: "7px 14px", borderRadius: "6px 6px 0 0", border: "1px solid transparent", borderBottom: "none", background: tab === t ? "var(--w)" : "transparent", color: tab === t ? "var(--navy)" : "var(--g500)", fontWeight: tab === t ? 700 : 500, fontFamily: "'DM Sans',sans-serif", fontSize: 15, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}>
             <i className={`ti ${["ti-layout-dashboard","ti-users","ti-school","ti-clipboard-list","ti-database"][["ov","men","lea","ass","vlt"].indexOf(t)]}`} style={{ fontSize: 14 }} />
             {tabTitles[t]}
           </button>

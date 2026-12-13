@@ -25,7 +25,7 @@ function MentorLayoutInner({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loading && (!user || user.role !== "mentor")) {
-      router.replace("/login");
+      router.replace("/login/");
     }
   }, [loading, user, router]);
 
@@ -70,19 +70,19 @@ function MentorLayoutInner({ children }: { children: React.ReactNode }) {
 
   async function handleSignOut() {
     await signOut(auth);
-    router.push("/login");
+    router.push("/login/");
   }
 
   const NAV = [
     { section: "MAIN", items: [
-      { label: "Dashboard", href: "/mentor/dashboard", icon: "ti-layout-dashboard" },
-      { label: "My Learners", href: "/mentor/dashboard?tab=mylearners", icon: "ti-users" },
-      { label: "Interviews", href: "/mentor/dashboard?tab=interviews", icon: "ti-video" },
-      { label: "Notifications", href: "/mentor/dashboard?tab=notifications", icon: "ti-bell-ringing", badge: unreadNotifCount },
-      { label: "New Submissions", href: "/mentor/dashboard?tab=alerts", icon: "ti-bell", badge: alertCount },
+      { label: "Dashboard", href: "/mentor/dashboard/", icon: "ti-layout-dashboard" },
+      { label: "My Learners", href: "/mentor/dashboard/?tab=mylearners", icon: "ti-users" },
+      { label: "Interviews", href: "/mentor/dashboard/?tab=interviews", icon: "ti-video" },
+      { label: "Notifications", href: "/mentor/dashboard/?tab=notifications", icon: "ti-bell-ringing", badge: unreadNotifCount },
+      { label: "New Submissions", href: "/mentor/dashboard/?tab=alerts", icon: "ti-bell", badge: alertCount },
     ]},
     { section: "RESOURCES", items: [
-      { label: "Browse Vault", href: "/mentor/dashboard?tab=vault", icon: "ti-database" },
+      { label: "Browse Vault", href: "/mentor/dashboard/?tab=vault", icon: "ti-database" },
     ]},
   ];
 
@@ -143,12 +143,20 @@ function MentorLayoutInner({ children }: { children: React.ReactNode }) {
               {items.map(({ label, href, icon, badge }) => {
                 const hrefTab = new URLSearchParams(href.split("?")[1] ?? "").get("tab");
                 const currentTab = searchParams.get("tab");
-                const active = pathname === "/mentor/dashboard" && (hrefTab === null ? currentTab === null : currentTab === hrefTab);
+                const onMentorDashboard = pathname.startsWith("/mentor/dashboard");
+                const active = onMentorDashboard && (hrefTab === null ? currentTab === null : currentTab === hrefTab);
                 return (
                   <Link
                     key={href}
                     href={href}
-                    onClick={() => setDrawerOpen(false)}
+                    prefetch={false}
+                    onClick={(e) => {
+                      setDrawerOpen(false);
+                      if (onMentorDashboard) {
+                        e.preventDefault();
+                        window.history.pushState(null, "", href);
+                      }
+                    }}
                     style={{
                       display: "flex", alignItems: "center", gap: 8, padding: "7.5px 9px", borderRadius: 6, marginBottom: 1,
                       cursor: "pointer", fontSize: 14, fontWeight: active ? 700 : 500, transition: "all .15s",

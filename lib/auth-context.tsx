@@ -99,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export const useAuth = () => useContext(AuthContext);
 
 export function dashboardPath(role: UserRole | null): string {
-  if (role === "admin") return "/admin/dashboard";
-  if (role === "mentor") return "/mentor/dashboard";
-  return "/learner/dashboard";
+  if (role === "admin") return "/admin/dashboard/";
+  if (role === "mentor") return "/mentor/dashboard/";
+  return "/learner/dashboard/";
 }
