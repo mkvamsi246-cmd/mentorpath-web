@@ -1,0 +1,83 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin()  { return signedIn() && role() == 'admin'; }
+    function isMentor() { return signedIn() && role() == 'mentor'; }
+
+    // users/{uid}: each person reads only their own profile; admin manages all
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /learners/{uid} {
+      allow read: if signedIn() && (
+        request.auth.uid == uid || isAdmin() || isMentor()
+      );
+      // learner creates/updates own doc but cannot assign a mentor to themselves
+      allow create: if signedIn() && request.auth.uid == uid && role() == 'learner'
+                    && !('mentorId' in request.resource.data);
+      allow update: if signedIn() && request.auth.uid == uid && role() == 'learner'
+                    && request.resource.data.get('mentorId', null) == resource.data.get('mentorId', null);
+      allow update: if isMentor() && (
+        resource.data.mentorId == request.auth.uid
+        || resource.data.status == 'awaiting-mentor'
+        || (resource.data.status in ['roadmap', 'completed']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['progress', 'status', 'currentItem']))
+      );
+      allow write: if isAdmin();
+    }
+
+    match /roadmaps/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin() || isMentor());
+      allow create: if isMentor() && request.resource.data.mentorId == request.auth.uid
+                    && get(/databases/$(database)/documents/learners/$(uid)).data.mentorId == request.auth.uid;
+      // learner updates task status; any mentor can add resources once roadmap is assigned
+      allow update: if signedIn() && request.auth.uid == uid && role() == 'learner'
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']);
+      allow update: if isMentor() && resource != null
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']);
+      allow write: if isAdmin();
+    }
+
+    match /mentors/{id}   { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /questions/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /vault/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    match /config/{id}      { allow read, write: if isAdmin(); }
+    match /pairs/{id}       { allow read, write: if isAdmin(); }
+    match /activityLog/{id} { allow read, write: if isAdmin(); }
+
+    match /interviews/{id} {
+      allow read: if signedIn() && (resource.data.learnerId == request.auth.uid
+                    || isMentor() || isAdmin());
+      allow create: if isMentor() && request.resource.data.mentorId == request.auth.uid;
+      allow update: if isMentor() && resource.data.mentorId == request.auth.uid
+                    && request.resource.data.mentorId == request.auth.uid;
+      allow update: if signedIn() && resource.data.learnerId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['learnerConfirmed','learnerConfirmedAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.fromId == request.auth.uid && (
+        isMentor() || isAdmin() || (
+          role() == 'learner'
+          && request.resource.data.type == 'resource_completed'
+          && request.resource.data.refType == 'roadmap'
+          && request.resource.data.refId == request.auth.uid
+        )
+      );
+      allow update: if signedIn() && resource.data.userId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+  }
+}

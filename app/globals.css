@@ -1,0 +1,467 @@
+@import "tailwindcss";
+
+:root {
+  --navy: #0A2540;
+  --navy-d: #071a2f;
+  --navy-m: #0d3060;
+  --gold: #F4B942;
+  --gold-l: #fcd680;
+  --gold-p: #fef8e7;
+  --gold-d: #c9901f;
+  --w: #fff;
+  --g50: #f7f8fa;
+  --g100: #eef0f4;
+  --g200: #dde1ea;
+  --g300: #c1c9d6;
+  --g400: #8c97a8;
+  --g500: #64748b;
+  --g600: #4b5563;
+  --g700: #374151;
+  --g900: #111827;
+  --green: #16a34a;
+  --gp: #dcfce7;
+  --red: #dc2626;
+  --rp: #fee2e2;
+  --am: #d97706;
+  --amp: #fef3c7;
+  --info: #2563eb;
+  --infop: #eff6ff;
+  --purple: #7c3aed;
+  --purp: #ede9fe;
+  --sh1: 0 1px 3px rgba(0, 0, 0, 0.07);
+  --sh2: 0 4px 14px rgba(0, 0, 0, 0.11);
+  --sh3: 0 8px 28px rgba(0, 0, 0, 0.16);
+  --r: 10px;
+  --rs: 7px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+body {
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  background: var(--g100);
+  color: var(--g900);
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-thumb { background: var(--g200); border-radius: 2px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ── App Shell & Responsive Navigation ─────────────────────────────────────── */
+.app-shell {
+  display: flex;
+  min-height: 100dvh;
+  background: var(--g100);
+}
+
+.app-sidebar {
+  min-height: 100dvh;
+  height: 100dvh;
+  background: var(--navy);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  overflow: hidden;
+}
+
+.app-sidebar-admin {
+  width: 220px;
+}
+
+.app-sidebar-mentor {
+  width: 210px;
+}
+
+.app-sidebar-footer {
+  margin-top: auto;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content-admin {
+  margin-left: 220px;
+}
+
+.app-content-mentor {
+  margin-left: 210px;
+}
+
+.app-mobile-topbar {
+  display: none;
+}
+
+.app-overlay {
+  display: none;
+}
+
+.app-drawer-signout {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ── Page Topbars, Tab Bars, Grids, Tables, Modals, Wizard, Login ──────────── */
+.page-topbar {
+  background: var(--w);
+  border-bottom: 1px solid var(--g200);
+  padding: 0 20px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  box-shadow: var(--sh1);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.admin-tabs {
+  display: flex;
+  gap: 2px;
+  background: var(--g100);
+  padding: 10px 24px 0;
+  border-bottom: 1px solid var(--g200);
+}
+
+.stat-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stat-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 11px;
+  margin-bottom: 14px;
+}
+
+.split-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 290px;
+  gap: 16px;
+}
+
+.two-col-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mentor-wizard {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--g50);
+  display: flex;
+  flex-direction: column;
+  margin-left: 210px;
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.mentor-wizard-stepper {
+  background: var(--w);
+  border-bottom: 1px solid var(--g200);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 62px;
+}
+
+.app-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(7, 26, 47, 0.48);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  z-index: 500;
+}
+
+.app-modal-panel {
+  background: var(--w);
+  border-radius: 12px;
+  width: 100%;
+  max-width: min(480px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  box-shadow: var(--sh3);
+}
+
+.login-page-wrap {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--g100);
+  padding: 20px;
+}
+
+.login-card {
+  display: flex;
+  width: 100%;
+  max-width: 860px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--sh3);
+  border: 1px solid var(--g200);
+}
+
+.login-left {
+  width: 40%;
+  background: var(--navy);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 44px 40px;
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.login-features {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  position: relative;
+  z-index: 1;
+}
+
+.login-right {
+  flex: 1;
+  background: var(--g50);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px;
+}
+
+.login-form-card {
+  background: var(--w);
+  border-radius: 14px;
+  border: 1px solid var(--g200);
+  box-shadow: var(--sh2);
+  padding: 32px 28px;
+  width: 100%;
+  max-width: 340px;
+}
+
+/* ── Tablet & Phone Breakpoint (<= 768px) ──────────────────────────────────── */
+@media (max-width: 768px) {
+  button,
+  a,
+  [role="button"] {
+    min-height: 44px;
+  }
+
+  .app-mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+    background: var(--navy);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    z-index: 35;
+    box-shadow: var(--sh2);
+  }
+
+  .app-burger,
+  .app-mobile-signout {
+    min-width: 44px;
+    min-height: 44px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .app-sidebar {
+    width: min(82vw, 300px);
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    z-index: 50;
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .app-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .app-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(7, 26, 47, 0.55);
+    z-index: 45;
+  }
+
+  .app-content,
+  .app-content-admin,
+  .app-content-mentor {
+    margin-left: 0;
+    width: 100%;
+    padding-top: calc(56px + env(safe-area-inset-top));
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .page-topbar {
+    position: static;
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 14px;
+  }
+
+  .admin-tabs {
+    padding: 10px 12px 0;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-tabs > button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .stat-grid-4,
+  .stat-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .split-grid-2,
+  .two-col-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mentor-wizard {
+    margin-left: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .mentor-wizard-stepper {
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding: 8px 14px;
+    scrollbar-width: none;
+  }
+
+  .mentor-wizard-stepper::-webkit-scrollbar {
+    display: none;
+  }
+
+  .login-page-wrap {
+    padding: 12px;
+    align-items: flex-start;
+  }
+
+  .login-card {
+    flex-direction: column;
+  }
+
+  .login-left {
+    width: 100%;
+    padding: 22px 20px;
+  }
+
+  .login-features {
+    display: none;
+  }
+
+  .login-right {
+    padding: 20px;
+  }
+
+  .login-form-card {
+    max-width: 100%;
+    padding: 20px;
+  }
+}
+
+/* ── Small Phone Breakpoint (<= 480px) ─────────────────────────────────────── */
+@media (max-width: 480px) {
+  .stat-grid-4,
+  .stat-grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .date-pill {
+    display: none !important;
+  }
+}
