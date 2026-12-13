@@ -327,6 +327,15 @@ async function seed() {
     });
     ok("(asingh: 3 items)");
   }
+  for (const un of ["tbrown", "cmendez"]) {
+    const uid = learnerUidMap[un];
+    if (uid) {
+      await fetch(`${FS_BASE}/roadmaps/${uid}`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer owner" },
+      });
+    }
+  }
 
   // 7. Pairs
   console.log("\n── pairs collection ─────────────────────");

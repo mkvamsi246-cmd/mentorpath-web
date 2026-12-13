@@ -353,6 +353,15 @@ async function seed() {
     }, adminToken);
     ok();
   }
+  for (const un of ["tbrown", "cmendez"]) {
+    const uid = learnerUidMap[un];
+    if (uid) {
+      await fetch(`${FS_BASE}/roadmaps/${uid}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+    }
+  }
 
   console.log("\n── pairs + activityLog + config ─────────");
   for (const p of PAIRS) {

@@ -37,7 +37,11 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin() || isMentor());
       allow create: if isMentor() && request.resource.data.mentorId == request.auth.uid
                     && get(/databases/$(database)/documents/learners/$(uid)).data.mentorId == request.auth.uid;
-      // learner updates task status; any mentor can add resources once roadmap is assigned
+      // primary mentor can also replace an orphan roadmap while learner is still awaiting-interview
+      allow update: if isMentor() && request.resource.data.mentorId == request.auth.uid
+                    && get(/databases/$(database)/documents/learners/$(uid)).data.mentorId == request.auth.uid
+                    && get(/databases/$(database)/documents/learners/$(uid)).data.status == 'awaiting-interview';
+      // learner updates task status; any mentor can add/delete resources once roadmap is assigned
       allow update: if signedIn() && request.auth.uid == uid && role() == 'learner'
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items']);
       allow update: if isMentor() && resource != null
