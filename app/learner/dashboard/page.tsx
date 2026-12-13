@@ -23,6 +23,15 @@ import {
 } from "../../../lib/courses";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
+interface CourseHistoryEntry {
+  interest: string;
+  courseTitle: string;
+  goal: string;
+  progress: number;
+  status: string;
+  mentorName?: string;
+}
+
 interface LearnerDoc {
   firstName: string;
   lastName: string;
@@ -40,6 +49,8 @@ interface LearnerDoc {
   progress?: number;
   interest?: string;
   courseTitle?: string;
+  completedCourses?: string[];
+  courseHistory?: CourseHistoryEntry[];
 }
 
 interface Question {
@@ -146,6 +157,260 @@ function Toast({ msg, visible }: { msg: string; visible: boolean }) {
   );
 }
 
+interface CourseExamModalProps {
+  course: CourseTrack;
+  courses: CourseTrack[];
+  questions: Question[];
+  initialSkills: string[];
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (payload: {
+    course: CourseTrack;
+    goalText: string;
+    skillsList: string[];
+    answers: Record<string, string | number>;
+  }) => Promise<void>;
+}
+
+function CourseExamModal({
+  course,
+  courses,
+  questions,
+  initialSkills,
+  submitting,
+  onClose,
+  onSubmit,
+}: CourseExamModalProps) {
+  const [examGoal, setExamGoal] = useState(course.defaultGoal || `Master ${course.title}`);
+  const [examSkills, setExamSkills] = useState<Set<string>>(() => {
+    const base = new Set(initialSkills);
+    if (base.size === 0) {
+      course.recommendedSkills.slice(0, 2).forEach((s) => base.add(s));
+    }
+    return base;
+  });
+  const [skillInput, setSkillInput] = useState("");
+  const [examAnswers, setExamAnswers] = useState<Record<string, string | number>>({});
+  const [error, setError] = useState("");
+
+  const courseQuestions = filterQuestionsForInterest(questions, course.id);
+  const allAnswered =
+    examGoal.trim().length > 0 &&
+    courseQuestions.length > 0 &&
+    courseQuestions.every((q) => {
+      const val = examAnswers[q.id];
+      return val !== undefined && val !== "";
+    });
+
+  function toggleSkill(skill: string) {
+    setExamSkills((prev) => {
+      const next = new Set(prev);
+      if (next.has(skill)) next.delete(skill);
+      else next.add(skill);
+      return next;
+    });
+  }
+
+  function addCustomSkill() {
+    const v = skillInput.trim();
+    if (!v) return;
+    setExamSkills((prev) => new Set(prev).add(v));
+    setSkillInput("");
+  }
+
+  async function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!examGoal.trim()) {
+      setError("Please enter your goal for this course.");
+      return;
+    }
+    if (!allAnswered) {
+      setError("Please answer all assessment questions before submitting.");
+      return;
+    }
+    await onSubmit({
+      course,
+      goalText: examGoal.trim(),
+      skillsList: Array.from(examSkills),
+      answers: examAnswers,
+    });
+  }
+
+  return (
+    <div onClick={onClose} className="app-modal-backdrop" style={{ zIndex: 250 }}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="app-modal-panel"
+        style={{ maxWidth: "min(680px, calc(100vw - 24px))", borderRadius: "var(--r)", border: "1px solid var(--g200)" }}
+      >
+        <div style={{ background: "var(--navy)", padding: "15px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 17, fontWeight: 700, color: "#fff" }}>Enroll &amp; Assessment: {course.title}</div>
+            <div style={{ fontSize: 13, color: "rgba(255,255,255,.68)", marginTop: 2 }}>
+              Complete this tailored exam to submit your review to available mentors
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close course exam"
+            style={{ background: "rgba(255,255,255,.1)", border: "none", borderRadius: 6, width: 32, height: 32, color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+          >
+            <i className="ti ti-x" />
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleFormSubmit(e)} style={{ padding: 18 }}>
+          <div style={{ background: course.badgeBg, border: `1px solid ${course.badgeColor}33`, borderRadius: "var(--rs)", padding: "11px 13px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10 }}>
+            <i className={`ti ${course.icon}`} style={{ fontSize: 20, color: course.badgeColor, flexShrink: 0 }} />
+            <div style={{ fontSize: 13, color: "var(--g800)", lineHeight: 1.5 }}>{course.description}</div>
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--g700)", marginBottom: 5 }}>
+              Course Goal *
+            </label>
+            <input
+              type="text"
+              value={examGoal}
+              onChange={(e) => { setExamGoal(e.target.value); setError(""); }}
+              placeholder={`e.g. Master ${course.title}`}
+              style={{ width: "100%", padding: "8px 12px", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, color: "var(--g900)", background: "var(--w)", outline: "none" }}
+            />
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--g700)", marginBottom: 6 }}>Relevant Skills</div>
+            <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <input
+                type="text"
+                value={skillInput}
+                onChange={(e) => setSkillInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomSkill(); } }}
+                placeholder="Add a skill..."
+                style={{ flex: 1, padding: "7px 11px", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", fontSize: 16, outline: "none" }}
+              />
+              <button type="button" onClick={addCustomSkill} style={{ background: "var(--navy)", color: "#fff", border: "none", borderRadius: "var(--rs)", padding: "7px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                + Add
+              </button>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {Array.from(new Set([...Array.from(examSkills), ...course.recommendedSkills, ...PRESET_SKILLS.slice(0, 6)])).map((s) => {
+                const active = examSkills.has(s);
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => toggleSkill(s)}
+                    style={{
+                      background: active ? "var(--navy)" : "var(--g100)",
+                      color: active ? "var(--gold)" : "var(--g700)",
+                      border: `1.5px solid ${active ? "var(--navy)" : "var(--g200)"}`,
+                      borderRadius: 16,
+                      padding: "4px 10px",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {s}{active ? " ✓" : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy)", marginBottom: 10 }}>
+            Assessment Exam ({courseQuestions.length} questions)
+          </div>
+
+          {courseQuestions.length === 0 && (
+            <div style={{ padding: 20, textAlign: "center", color: "var(--g400)", fontSize: 14, border: "1px dashed var(--g200)", borderRadius: "var(--rs)" }}>
+              No assessment questions configured yet.
+            </div>
+          )}
+
+          {courseQuestions.map((q, qi) => {
+            const val = examAnswers[q.id];
+            const answered = val !== undefined && val !== "";
+            const qTrack = getCourseTrack(q.interest, courses);
+            return (
+              <div key={q.id} style={{ background: "var(--g50)", border: `1.5px solid ${answered ? "var(--green)" : "var(--g200)"}`, borderRadius: "var(--rs)", padding: 14, marginBottom: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".6px", color: "var(--g400)", marginBottom: 5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>Q{qi + 1}</span>
+                  <span style={{ padding: "1px 7px", borderRadius: 4, background: q.type === "mcq" ? "var(--infop)" : "var(--gold-p)", color: q.type === "mcq" ? "var(--info)" : "var(--am)" }}>
+                    {q.type === "mcq" ? "Multiple Choice" : "Written"}
+                  </span>
+                  <span style={{ padding: "1px 7px", borderRadius: 4, background: qTrack.badgeBg, color: qTrack.badgeColor }}>
+                    {qTrack.shortLabel}
+                  </span>
+                  {answered && <span style={{ marginLeft: "auto", color: "var(--green)", fontWeight: 700 }}>Answered ✓</span>}
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 600, color: "var(--g900)", lineHeight: 1.5, marginBottom: 10 }}>{q.question}</div>
+                {q.type === "mcq" && q.choices && (
+                  <div className="two-col-grid" style={{ gap: 6 }}>
+                    {q.choices.map((ch, ci) => {
+                      const chosen = examAnswers[q.id] === ci;
+                      return (
+                        <div
+                          key={ci}
+                          onClick={() => { setExamAnswers((p) => ({ ...p, [q.id]: ci })); setError(""); }}
+                          style={{
+                            display: "flex", alignItems: "center", gap: 8, padding: "8px 10px",
+                            border: `1.5px solid ${chosen ? "var(--navy)" : "var(--g200)"}`,
+                            borderRadius: "var(--rs)", cursor: "pointer", fontSize: 14,
+                            color: chosen ? "var(--navy)" : "var(--g700)",
+                            background: chosen ? "var(--infop)" : "var(--w)",
+                            fontWeight: chosen ? 700 : 500, userSelect: "none",
+                          }}
+                        >
+                          <span style={{ width: 18, height: 18, borderRadius: 4, background: chosen ? "var(--navy)" : "var(--g200)", color: chosen ? "#fff" : "var(--g600)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            {String.fromCharCode(65 + ci)}
+                          </span>
+                          <span>{ch}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {q.type === "written" && (
+                  <textarea
+                    value={typeof val === "string" ? val : ""}
+                    onChange={(e) => { setExamAnswers((p) => ({ ...p, [q.id]: e.target.value })); setError(""); }}
+                    placeholder="Write your answer here..."
+                    style={{ width: "100%", minHeight: 75, padding: "9px 11px", border: `1.5px solid ${answered ? "var(--navy)" : "var(--g200)"}`, borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, color: "var(--g900)", background: "var(--w)", resize: "vertical", outline: "none" }}
+                  />
+                )}
+              </div>
+            );
+          })}
+
+          {error && (
+            <div role="alert" style={{ padding: "8px 12px", background: "#fef2f2", border: "1px solid #fecaca", color: "var(--red)", borderRadius: 6, fontSize: 13, fontWeight: 600, marginBottom: 10 }}>
+              {error}
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 10, borderTop: "1px solid var(--g200)", flexWrap: "wrap" }}>
+            <button type="button" onClick={onClose} style={{ background: "transparent", color: "var(--g600)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "8px 14px", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || !allAnswered}
+              style={{ background: allAnswered ? "var(--navy)" : "var(--g300)", color: "#fff", border: "none", borderRadius: "var(--rs)", padding: "8px 16px", fontSize: 14, fontWeight: 700, cursor: submitting || !allAnswered ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <i className="ti ti-send" />
+              {submitting ? "Submitting…" : "Submit Exam to Mentors"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function LearnerDashboard() {
   const today = useToday();
@@ -175,6 +440,8 @@ export default function LearnerDashboard() {
   const [submitting, setSubmitting] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"home" | "roadmap" | "courses" | "mentor" | "notifs">("home");
+  const [enrollCourseTarget, setEnrollCourseTarget] = useState<CourseTrack | null>(null);
+  const [enrollingCourse, setEnrollingCourse] = useState(false);
   const [roadmapItems, setRoadmapItems] = useState<RoadmapItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const burgerRef = useRef<HTMLButtonElement>(null);
@@ -429,6 +696,80 @@ export default function LearnerDashboard() {
     if (obStep === 3) return tailoredQuestions.length > 0 && tailoredQuestions.every(q => answers[q.id] !== undefined && answers[q.id] !== "");
     return true;
   }
+  async function submitCourseEnrollment(payload: {
+    course: CourseTrack;
+    goalText: string;
+    skillsList: string[];
+    answers: Record<string, string | number>;
+  }) {
+    if (!user || enrollingCourse) return;
+    setEnrollingCourse(true);
+    try {
+      const courseQuestions = filterQuestionsForInterest(questions, payload.course.id);
+      const prevInterest = learnerDoc?.interest ? normalizeInterest(learnerDoc.interest) : null;
+      const prevCompletedSet = new Set(learnerDoc?.completedCourses ?? []);
+      if (prevInterest && prevInterest !== "general" && (learnerDoc?.status === "completed" || progressPct === 100)) {
+        prevCompletedSet.add(prevInterest);
+      }
+      const nextHistory: CourseHistoryEntry[] = [...(learnerDoc?.courseHistory ?? [])];
+      if (prevInterest && prevInterest !== "general" && learnerDoc?.courseTitle) {
+        nextHistory.push({
+          interest: prevInterest,
+          courseTitle: learnerDoc.courseTitle,
+          goal: learnerDoc.goal ?? "",
+          progress: learnerDoc.progress ?? progressPct,
+          status: learnerDoc.status ?? "roadmap",
+          ...(learnerDoc.mentorName ? { mentorName: learnerDoc.mentorName } : {}),
+        });
+      }
+
+      await setDoc(
+        doc(db, "learners", user.uid),
+        {
+          firstName: learnerDoc?.firstName ?? firstName,
+          lastName: learnerDoc?.lastName ?? "",
+          username: learnerDoc?.username ?? user.email?.split("@")[0] ?? "",
+          email: learnerDoc?.email ?? user.email ?? "",
+          goal: payload.goalText,
+          interest: payload.course.id,
+          courseTitle: payload.course.title,
+          skills: payload.skillsList,
+          mentorId: null,
+          mentorName: null,
+          mentorExpertise: null,
+          mentorFeedback: null,
+          status: "awaiting-mentor",
+          progress: 0,
+          currentItem: "",
+          onboardingComplete: true,
+          assessmentSubmitted: true,
+          submittedAt: serverTimestamp(),
+          completedCourses: Array.from(prevCompletedSet),
+          courseHistory: nextHistory,
+          assessmentAnswers: courseQuestions.map((q) => ({
+            questionId: q.id,
+            type: q.type,
+            question: q.question,
+            interest: normalizeInterest(q.interest),
+            answer: payload.answers[q.id] ?? "",
+          })),
+        },
+        { merge: true }
+      );
+
+      setSelectedInterest(payload.course.id);
+      setGoal(payload.goalText);
+      setSkills(new Set(payload.skillsList));
+      setEnrollCourseTarget(null);
+      setScreen("waiting");
+      showToast(`Enrolled in ${payload.course.title}! Sent assessment to mentors.`);
+    } catch (e) {
+      console.error(e);
+      showToast("Could not submit enrollment assessment. Please try again.");
+    } finally {
+      setEnrollingCourse(false);
+    }
+  }
   async function submitOnboarding() {
     if (submitting) return;
     setSubmitting(true);
@@ -458,12 +799,17 @@ export default function LearnerDashboard() {
   }
 
   // Roadmap
-  const doneCount = roadmapItems.filter(i => i.status === "done").length;
-  const inprogCount = roadmapItems.filter(i => i.status === "inprog").length;
-  const todoCount = roadmapItems.filter(i => !i.status || i.status === "todo").length;
-  const totalItems = roadmapItems.length;
+  const isAwaitingNewRoadmap =
+    learnerDoc?.status === "awaiting-mentor" ||
+    learnerDoc?.status === "awaiting-feedback" ||
+    learnerDoc?.status === "awaiting-interview";
+  const effectiveRoadmapItems = isAwaitingNewRoadmap ? [] : roadmapItems;
+  const doneCount = effectiveRoadmapItems.filter(i => i.status === "done").length;
+  const inprogCount = effectiveRoadmapItems.filter(i => i.status === "inprog").length;
+  const todoCount = effectiveRoadmapItems.filter(i => !i.status || i.status === "todo").length;
+  const totalItems = effectiveRoadmapItems.length;
   const progressPct = totalItems > 0 ? Math.round((doneCount / totalItems) * 100) : 0;
-  const upNext = roadmapItems.find(i => i.status === "inprog") ?? roadmapItems.find(i => !i.status || i.status === "todo");
+  const upNext = effectiveRoadmapItems.find(i => i.status === "inprog") ?? effectiveRoadmapItems.find(i => !i.status || i.status === "todo");
   const unreadCount = notifications.filter(n => !n.read).length;
   const upcomingInterviews = interviews.filter(iv => iv.status === "scheduled" || iv.status === "rescheduled");
   const activeInterview = upcomingInterviews[0] ?? null;
@@ -1282,7 +1628,7 @@ export default function LearnerDashboard() {
                 )}
               </div>
 
-              {roadmap?.notes && (
+              {roadmap?.notes && !isAwaitingNewRoadmap && (
                 <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", overflow: "hidden" }}>
                   <div style={{ padding: "13px 17px", borderBottom: "1px solid var(--g100)", fontSize: 15, fontWeight: 700, color: "var(--g900)" }}>Mentor's Guidance Note</div>
                   <div style={{ padding: "13px 16px", fontSize: 15, color: "var(--g700)", lineHeight: 1.75, fontStyle: "italic", background: "var(--gold-p)" }}>"{roadmap.notes}"</div>
@@ -1307,7 +1653,7 @@ export default function LearnerDashboard() {
                 </div>
                 <div style={{ fontSize: 13, color: "var(--g400)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
                   <span>{doneCount} of {totalItems} completed · Update your status — your mentor tracks this live</span>
-                  {roadmap?.targetDate && <span>Target: <b style={{ color: "var(--navy)" }}>{formatDateOnly(roadmap.targetDate)}</b></span>}
+                  {roadmap?.targetDate && !isAwaitingNewRoadmap && <span>Target: <b style={{ color: "var(--navy)" }}>{formatDateOnly(roadmap.targetDate)}</b></span>}
                 </div>
               </div>
               <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", overflow: "hidden" }}>
@@ -1315,8 +1661,8 @@ export default function LearnerDashboard() {
                   <div style={{ fontSize: 15, fontWeight: 700, color: "var(--g900)" }}>Your Learning Roadmap</div>
                   <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Update your status — your mentor tracks this live</div>
                 </div>
-                {roadmapItems.length === 0 && <div style={{ padding: 24, textAlign: "center", color: "var(--g400)", fontSize: 15 }}>Your mentor hasn't set your roadmap yet.</div>}
-                {roadmapItems.map((item, i) => {
+                {effectiveRoadmapItems.length === 0 && <div style={{ padding: 24, textAlign: "center", color: "var(--g400)", fontSize: 15 }}>Your mentor hasn't set your roadmap yet.</div>}
+                {effectiveRoadmapItems.map((item, i) => {
                   const ic = vaultIconStyle[item.type] ?? vaultIconStyle.link;
                   const status = item.status ?? "todo";
                   const sColors: Record<string, { border: string; color: string; bg: string }> = {
@@ -1326,7 +1672,7 @@ export default function LearnerDashboard() {
                   };
                   const sc = sColors[status] ?? sColors.todo;
                   return (
-                    <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", borderBottom: i < roadmapItems.length - 1 ? "1px solid var(--g100)" : "none" }}>
+                    <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", borderBottom: i < effectiveRoadmapItems.length - 1 ? "1px solid var(--g100)" : "none" }}>
                       <div style={{ width: 34, height: 34, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, flexShrink: 0, ...ic }}>
                         <i className={`ti ${vaultIcon[item.type] ?? "ti-file"}`} />
                       </div>
@@ -1384,16 +1730,30 @@ export default function LearnerDashboard() {
           {activeTab === "courses" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", padding: "18px 20px" }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: "var(--g900)", marginBottom: 4 }}>All Available Courses &amp; Tracks</div>
-                <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 14 }}>
-                  Your selected track: <b style={{ color: activeCourse.badgeColor }}>{activeCourse.title}</b>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: "var(--g900)", marginBottom: 4 }}>All Available Courses &amp; Tracks</div>
+                    <div style={{ fontSize: 14, color: "var(--g500)" }}>
+                      Current track: <b style={{ color: activeCourse.badgeColor }}>{activeCourse.title}</b>
+                      {(learnerDoc?.completedCourses?.length ?? 0) > 0 && (
+                        <span> · Completed: <b>{learnerDoc?.completedCourses?.length}</b></span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 13, color: "var(--g500)", background: "var(--g50)", border: "1px solid var(--g200)", padding: "6px 12px", borderRadius: 20 }}>
+                    Enroll in another course anytime to take its exam &amp; match with a mentor
+                  </div>
                 </div>
                 <div className="two-col-grid" style={{ gap: 12 }}>
                   {courses.map((track) => {
-                    const isMine = activeInterest === track.id;
+                    const isCurrent = activeInterest === track.id;
+                    const isCurrentCompleted = isCurrent && (learnerDoc?.status === "completed" || progressPct === 100);
+                    const wasCompletedBefore = Boolean(learnerDoc?.completedCourses?.includes(track.id));
+                    const isAwaitingMentorHere = isCurrent && learnerDoc?.status === "awaiting-mentor";
+                    const isCompleted = isCurrentCompleted || wasCompletedBefore;
                     return (
-                      <div key={track.id} style={{ border: `1.5px solid ${isMine ? "var(--navy)" : "var(--g200)"}`, background: isMine ? "rgba(10,37,64,.03)" : "var(--g50)", borderRadius: "var(--rs)", padding: "14px 16px" }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                      <div key={track.id} style={{ border: `1.5px solid ${isCurrent ? "var(--navy)" : "var(--g200)"}`, background: isCurrent ? "rgba(10,37,64,.03)" : "var(--g50)", borderRadius: "var(--rs)", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
                             <div style={{ width: 32, height: 32, borderRadius: 8, background: track.badgeBg, color: track.badgeColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>
                               <i className={`ti ${track.icon}`} />
@@ -1403,13 +1763,41 @@ export default function LearnerDashboard() {
                               <div style={{ fontSize: 12, color: "var(--g500)" }}>{track.duration} · {track.level}</div>
                             </div>
                           </div>
-                          {isMine && <span style={{ background: "var(--navy)", color: "var(--gold)", padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 700 }}>Current Track</span>}
+                          {isCompleted ? (
+                            <span style={{ background: "var(--gp)", color: "var(--green)", padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 700 }}>Completed ✓</span>
+                          ) : isCurrent ? (
+                            <span style={{ background: "var(--navy)", color: "var(--gold)", padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 700 }}>Current Track</span>
+                          ) : null}
                         </div>
-                        <div style={{ fontSize: 13, color: "var(--g600)", lineHeight: 1.5, marginBottom: 8 }}>{track.description}</div>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-                          {track.topics.map((t) => (
-                            <span key={t} style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: 5, padding: "2px 7px", fontSize: 12, color: "var(--g600)" }}>{t}</span>
-                          ))}
+                        <div style={{ fontSize: 13, color: "var(--g600)", lineHeight: 1.5 }}>{track.description}</div>
+                        {track.topics.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                            {track.topics.map((t) => (
+                              <span key={t} style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: 5, padding: "2px 7px", fontSize: 12, color: "var(--g600)" }}>{t}</span>
+                            ))}
+                          </div>
+                        )}
+                        <div style={{ marginTop: "auto", paddingTop: 8, borderTop: "1px solid var(--g200)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                          {isAwaitingMentorHere ? (
+                            <span style={{ fontSize: 13, fontWeight: 700, color: "var(--am)" }}>Assessment submitted · Awaiting mentor</span>
+                          ) : isCurrent && !isCurrentCompleted ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab("roadmap")}
+                              style={{ background: "transparent", color: "var(--navy)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "6px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}
+                            >
+                              <i className="ti ti-map" style={{ fontSize: 13 }} />Continue Roadmap
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setEnrollCourseTarget(track)}
+                              style={{ background: "var(--navy)", color: "#fff", border: "none", borderRadius: "var(--rs)", padding: "7px 13px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}
+                            >
+                              <i className="ti ti-clipboard-check" style={{ fontSize: 14, color: "var(--gold)" }} />
+                              {isCompleted ? "Re-enroll & Take Exam" : "Enroll & Attend Exam"}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1522,6 +1910,18 @@ export default function LearnerDashboard() {
           preview={viewerPreview}
           error={viewerError}
           onClose={closeResourcePreview}
+        />
+      )}
+
+      {enrollCourseTarget && (
+        <CourseExamModal
+          course={enrollCourseTarget}
+          courses={courses}
+          questions={questions}
+          initialSkills={Array.from(skills)}
+          submitting={enrollingCourse}
+          onClose={() => setEnrollCourseTarget(null)}
+          onSubmit={submitCourseEnrollment}
         />
       )}
 

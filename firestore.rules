@@ -22,8 +22,12 @@ service cloud.firestore {
       // learner creates/updates own doc but cannot assign a mentor to themselves
       allow create: if signedIn() && request.auth.uid == uid && role() == 'learner'
                     && !('mentorId' in request.resource.data);
-      allow update: if signedIn() && request.auth.uid == uid && role() == 'learner'
-                    && request.resource.data.get('mentorId', null) == resource.data.get('mentorId', null);
+      allow update: if signedIn() && request.auth.uid == uid && role() == 'learner' && (
+        request.resource.data.get('mentorId', null) == resource.data.get('mentorId', null)
+        || (request.resource.data.status == 'awaiting-mentor'
+            && request.resource.data.get('mentorId', null) == null
+            && request.resource.data.get('mentorName', null) == null)
+      );
       allow update: if isMentor() && (
         resource.data.mentorId == request.auth.uid
         || resource.data.status == 'awaiting-mentor'

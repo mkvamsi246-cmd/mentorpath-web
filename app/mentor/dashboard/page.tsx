@@ -1192,8 +1192,18 @@ function MentorDashboard() {
     );
   }
 
-  function hasCompletedInterview(learnerId: string): boolean {
-    return interviews.some((iv) => iv.learnerId === learnerId && iv.status === "completed");
+  function hasCompletedInterview(learnerOrId: string | Learner): boolean {
+    const target = typeof learnerOrId === "string"
+      ? allLearners.find((x) => x.id === learnerOrId)
+      : learnerOrId;
+    const learnerId = typeof learnerOrId === "string" ? learnerOrId : learnerOrId.id;
+    const subMs = toDateSafe(target?.submittedAt)?.getTime() ?? 0;
+    return interviews.some((iv) => {
+      if (iv.learnerId !== learnerId || iv.status !== "completed") return false;
+      if (!subMs) return true;
+      const ivMs = toDateSafe(iv.updatedAt)?.getTime() ?? toDateSafe(iv.scheduledAt)?.getTime() ?? 0;
+      return ivMs >= subMs;
+    });
   }
 
   function canScheduleForLearner(learner: Learner): boolean {
