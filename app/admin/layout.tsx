@@ -22,6 +22,7 @@ const NAV = [
   {
     section: "CONTENT",
     items: [
+      { label: "Courses", href: "/admin/dashboard/?tab=crs", icon: "ti-books", tab: "crs" },
       { label: "Assessments", href: "/admin/dashboard/?tab=ass", icon: "ti-clipboard-list", tab: "ass" },
       { label: "Vault", href: "/admin/dashboard/?tab=vlt", icon: "ti-database", tab: "vlt" },
     ],

@@ -18,8 +18,8 @@ import {
 import ResourceViewerModal from "../../../components/ResourceViewerModal";
 import { loadResourcePreview, ResourcePreviewResult, ResourcePreviewTarget } from "../../../lib/vault-files";
 import {
-  COURSE_TRACKS, CourseInterest, filterQuestionsForInterest,
-  getCourseTrack, normalizeInterest, resolveCourseInterest,
+  COURSE_TRACKS, CourseInterest, CourseTrack, filterQuestionsForInterest,
+  getCourseTrack, normalizeCourseDoc, normalizeInterest, resolveCourseInterest,
 } from "../../../lib/courses";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -154,6 +154,7 @@ export default function LearnerDashboard() {
 
   const [learnerDoc, setLearnerDoc] = useState<LearnerDoc | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [courses, setCourses] = useState<CourseTrack[]>(COURSE_TRACKS);
   const [vaultCourses, setVaultCourses] = useState<CourseVaultItem[]>([]);
   const [courseMentors, setCourseMentors] = useState<PublicMentorSummary[]>([]);
   const [roadmap, setRoadmap] = useState<RoadmapDoc | null>(null);
@@ -236,12 +237,21 @@ export default function LearnerDashboard() {
     if (!user) return;
     setDataLoading(true);
     try {
-      const [learnerSnap, questionsSnap, vaultSnap, mentorsSnap] = await Promise.all([
+      const [learnerSnap, questionsSnap, vaultSnap, mentorsSnap, coursesSnap] = await Promise.all([
         getDoc(doc(db, "learners", user.uid)),
         getDocs(query(collection(db, "questions"), orderBy("order"))),
         getDocs(collection(db, "vault")),
         getDocs(collection(db, "mentors")),
+        getDocs(collection(db, "courses")),
       ]);
+
+      const loadedCourses = coursesSnap.empty
+        ? COURSE_TRACKS
+        : coursesSnap.docs
+            .map((d) => normalizeCourseDoc(d.id, d.data() as Record<string, unknown>))
+            .filter((c) => c.active !== false)
+            .sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.title.localeCompare(b.title));
+      setCourses(loadedCourses);
 
       const ld = learnerSnap.exists() ? (learnerSnap.data() as LearnerDoc) : null;
       setLearnerDoc(ld);
@@ -249,7 +259,7 @@ export default function LearnerDashboard() {
       if (ld?.interest) {
         setSelectedInterest(normalizeInterest(ld.interest));
       } else if (ld?.goal) {
-        const inferred = resolveCourseInterest(null, ld.goal);
+        const inferred = resolveCourseInterest(null, ld.goal, loadedCourses);
         if (inferred !== "general") setSelectedInterest(inferred);
       }
       if (ld?.skills) setSkills(new Set(ld.skills));
@@ -405,8 +415,8 @@ export default function LearnerDashboard() {
   const fullName = learnerDoc ? `${learnerDoc.firstName} ${learnerDoc.lastName}` : (user.displayName ?? "Learner");
   const firstName = learnerDoc?.firstName ?? (user.displayName?.split(" ")[0] ?? "Learner");
 
-  const activeInterest = resolveCourseInterest(selectedInterest, goal);
-  const activeCourse = getCourseTrack(activeInterest);
+  const activeInterest = resolveCourseInterest(selectedInterest, goal, courses);
+  const activeCourse = getCourseTrack(activeInterest, courses);
   const tailoredQuestions = filterQuestionsForInterest(questions, activeInterest);
 
   // Onboarding
@@ -642,16 +652,16 @@ export default function LearnerDashboard() {
                 <div>
                   <div style={{ fontSize: 19, fontWeight: 700, color: "var(--navy)" }}>All Available Courses &amp; Career Tracks</div>
                   <div style={{ fontSize: 14, color: "var(--g500)", marginTop: 2 }}>
-                    Explore all {COURSE_TRACKS.length} mentored courses first — selecting a track personalizes your assessment in Step 3.
+                    Explore all {courses.length} mentored courses first — selecting a track personalizes your assessment in Step 3.
                   </div>
                 </div>
                 <span style={{ background: "var(--gold-p)", color: "var(--navy)", padding: "4px 10px", borderRadius: 20, fontSize: 13, fontWeight: 700 }}>
-                  {COURSE_TRACKS.length} Courses · {vaultCourses.length} Vault Modules
+                  {courses.length} Courses · {vaultCourses.length} Vault Modules
                 </span>
               </div>
 
               <div className="two-col-grid" style={{ gap: 10, marginBottom: 16 }}>
-                {COURSE_TRACKS.map((track) => {
+                {courses.map((track) => {
                   const isSelected = activeInterest === track.id && goal.trim().length > 0;
                   const matchingMentors = courseMentors.filter((m) =>
                     track.keywords.some((kw) => (m.expertise ?? "").toLowerCase().includes(kw))
@@ -752,7 +762,7 @@ export default function LearnerDashboard() {
                     key={g}
                     onClick={() => {
                       setGoal(g);
-                      setSelectedInterest(resolveCourseInterest(null, g));
+                      setSelectedInterest(resolveCourseInterest(null, g, courses));
                     }}
                     style={{ background: goal === g ? "var(--gold-p)" : "var(--g100)", border: `1.5px solid ${goal === g ? "var(--gold)" : "var(--g200)"}`, borderRadius: 20, padding: "5px 13px", fontSize: 14, color: goal === g ? "var(--navy)" : "var(--g600)", cursor: "pointer", fontWeight: goal === g ? 600 : 500 }}
                   >
@@ -767,7 +777,7 @@ export default function LearnerDashboard() {
                   const val = e.target.value;
                   setGoal(val);
                   if (!selectedInterest) {
-                    const inferred = resolveCourseInterest(null, val);
+                    const inferred = resolveCourseInterest(null, val, courses);
                     if (inferred !== "general") setSelectedInterest(inferred);
                   }
                 }}
@@ -847,7 +857,7 @@ export default function LearnerDashboard() {
             )}
             {tailoredQuestions.map((q, qi) => {
               const answered = answers[q.id] !== undefined && answers[q.id] !== "";
-              const qTrack = getCourseTrack(q.interest);
+              const qTrack = getCourseTrack(q.interest, courses);
               return (
                 <div key={q.id} style={{ background: "var(--w)", border: `1.5px solid ${answered ? "var(--green)" : "var(--g200)"}`, borderRadius: "var(--rs)", padding: 16, marginBottom: 12, boxShadow: "var(--sh1)" }}>
                   <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".7px", color: "var(--g400)", marginBottom: 5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -924,7 +934,7 @@ export default function LearnerDashboard() {
 
   // ── MAIN APP ──────────────────────────────────────────────────────────────
   const tabTitles: Record<string, string> = { home: "Dashboard", roadmap: "My Roadmap", courses: "Available Courses", mentor: "My Mentor", notifs: "Notifications" };
-  const tabSubs: Record<string, string> = { home: `Welcome back, ${firstName}`, roadmap: "Track your learning progress", courses: `${COURSE_TRACKS.length} mentored tracks & ${vaultCourses.length} vault modules`, mentor: "Your assigned mentor", notifs: unreadCount > 0 ? `${unreadCount} unread` : "All caught up" };
+  const tabSubs: Record<string, string> = { home: `Welcome back, ${firstName}`, roadmap: "Track your learning progress", courses: `${courses.length} mentored tracks & ${vaultCourses.length} vault modules`, mentor: "Your assigned mentor", notifs: unreadCount > 0 ? `${unreadCount} unread` : "All caught up" };
 
   return (
     <div className="app-shell">
@@ -1379,7 +1389,7 @@ export default function LearnerDashboard() {
                   Your selected track: <b style={{ color: activeCourse.badgeColor }}>{activeCourse.title}</b>
                 </div>
                 <div className="two-col-grid" style={{ gap: 12 }}>
-                  {COURSE_TRACKS.map((track) => {
+                  {courses.map((track) => {
                     const isMine = activeInterest === track.id;
                     return (
                       <div key={track.id} style={{ border: `1.5px solid ${isMine ? "var(--navy)" : "var(--g200)"}`, background: isMine ? "rgba(10,37,64,.03)" : "var(--g50)", borderRadius: "var(--rs)", padding: "14px 16px" }}>

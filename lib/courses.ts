@@ -1,11 +1,4 @@
-export type CourseInterest =
-  | "general"
-  | "product-management"
-  | "data-science"
-  | "ux-design"
-  | "business-analysis"
-  | "software-engineering"
-  | "marketing";
+export type CourseInterest = string;
 
 export interface CourseTrack {
   id: CourseInterest;
@@ -21,7 +14,19 @@ export interface CourseTrack {
   topics: string[];
   recommendedSkills: string[];
   keywords: string[];
+  active?: boolean;
+  order?: number;
 }
+
+export const COURSE_THEMES: { label: string; icon: string; badgeColor: string; badgeBg: string }[] = [
+  { label: "Blue · Strategy", icon: "ti-compass", badgeColor: "#1d4ed8", badgeBg: "#eff6ff" },
+  { label: "Emerald · Data", icon: "ti-chart-dots", badgeColor: "#047857", badgeBg: "#ecfdf5" },
+  { label: "Violet · Design", icon: "ti-palette", badgeColor: "#7c3aed", badgeBg: "#f5f3ff" },
+  { label: "Amber · Business", icon: "ti-briefcase", badgeColor: "#b45309", badgeBg: "#fef3c7" },
+  { label: "Teal · Engineering", icon: "ti-code", badgeColor: "#0f766e", badgeBg: "#f0fdfa" },
+  { label: "Pink · Growth", icon: "ti-speakerphone", badgeColor: "#be185d", badgeBg: "#fdf2f8" },
+  { label: "Navy · Cloud", icon: "ti-cloud", badgeColor: "#0A2540", badgeBg: "#e2e8f0" },
+];
 
 export const COURSE_TRACKS: CourseTrack[] = [
   {
@@ -38,6 +43,8 @@ export const COURSE_TRACKS: CourseTrack[] = [
     topics: ["Product Strategy", "PRDs & Roadmaps", "North Star Metrics", "Agile Execution"],
     recommendedSkills: ["Agile", "JIRA", "Stakeholder Mgmt", "Business Analysis", "Communication"],
     keywords: ["product", "pm", "roadmap", "prd"],
+    active: true,
+    order: 1,
   },
   {
     id: "data-science",
@@ -53,6 +60,8 @@ export const COURSE_TRACKS: CourseTrack[] = [
     topics: ["SQL & Data Modeling", "Python & Pandas", "KPI Dashboards", "A/B Testing"],
     recommendedSkills: ["SQL", "Python", "Excel", "Tableau", "Data Analysis"],
     keywords: ["data", "analytics", "analyst", "science", "sql", "ml", "ai"],
+    active: true,
+    order: 2,
   },
   {
     id: "ux-design",
@@ -68,6 +77,8 @@ export const COURSE_TRACKS: CourseTrack[] = [
     topics: ["User Research", "Wireframing & Figma", "Design Systems", "Usability Testing"],
     recommendedSkills: ["Figma", "HTML / CSS", "Communication", "Data Analysis"],
     keywords: ["ux", "ui", "design", "designer", "figma", "research"],
+    active: true,
+    order: 3,
   },
   {
     id: "business-analysis",
@@ -83,6 +94,8 @@ export const COURSE_TRACKS: CourseTrack[] = [
     topics: ["Process Mapping", "Stakeholder Interviews", "User Stories", "Reporting & SQL"],
     recommendedSkills: ["Business Analysis", "SQL", "Excel", "JIRA", "Stakeholder Mgmt"],
     keywords: ["business analysis", "ba ", "business analyst", "requirements"],
+    active: true,
+    order: 4,
   },
   {
     id: "software-engineering",
@@ -98,6 +111,8 @@ export const COURSE_TRACKS: CourseTrack[] = [
     topics: ["Full-Stack Web", "APIs & Databases", "Testing & Git", "System Design Basics"],
     recommendedSkills: ["React", "Java", "Python", "SQL", "HTML / CSS"],
     keywords: ["software", "engineer", "developer", "coding", "frontend", "backend", "full-stack", "react", "java"],
+    active: true,
+    order: 5,
   },
   {
     id: "marketing",
@@ -113,6 +128,8 @@ export const COURSE_TRACKS: CourseTrack[] = [
     topics: ["Positioning & Messaging", "Acquisition Funnels", "Lifecycle & CRM", "Campaign Analytics"],
     recommendedSkills: ["Communication", "Data Analysis", "Excel", "Project Mgmt"],
     keywords: ["marketing", "growth", "seo", "brand", "campaign"],
+    active: true,
+    order: 6,
   },
 ];
 
@@ -130,37 +147,97 @@ export const GENERAL_TRACK: CourseTrack = {
   topics: ["Experience", "Learning Style", "Weekly Availability", "Career Objectives"],
   recommendedSkills: ["Communication", "Project Mgmt"],
   keywords: [],
+  active: true,
+  order: 0,
 };
 
 export const ALL_INTEREST_OPTIONS: CourseTrack[] = [GENERAL_TRACK, ...COURSE_TRACKS];
 
-const TRACK_MAP: Record<CourseInterest, CourseTrack> = ALL_INTEREST_OPTIONS.reduce(
-  (acc, item) => {
-    acc[item.id] = item;
-    return acc;
-  },
-  {} as Record<CourseInterest, CourseTrack>
-);
+export function slugifyCourseId(title: string): string {
+  const base = title
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return base || `course-${Date.now().toString(36)}`;
+}
+
+export function normalizeCourseDoc(id: string, raw: Record<string, unknown>): CourseTrack {
+  const title = String(raw.title ?? id).trim() || id;
+  const themeFallback = COURSE_THEMES[0];
+  const keywords = Array.isArray(raw.keywords)
+    ? raw.keywords.map((k) => String(k).toLowerCase()).filter(Boolean)
+    : title.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  return {
+    id,
+    title,
+    shortLabel: String(raw.shortLabel ?? title).slice(0, 22),
+    defaultGoal: String(raw.defaultGoal ?? `Learn ${title}`),
+    icon: typeof raw.icon === "string" && raw.icon.trim() ? raw.icon : themeFallback.icon,
+    badgeColor: typeof raw.badgeColor === "string" && raw.badgeColor.trim() ? raw.badgeColor : themeFallback.badgeColor,
+    badgeBg: typeof raw.badgeBg === "string" && raw.badgeBg.trim() ? raw.badgeBg : themeFallback.badgeBg,
+    level: String(raw.level ?? "Mentored Track"),
+    duration: String(raw.duration ?? "8–12 weeks"),
+    description: String(raw.description ?? ""),
+    topics: Array.isArray(raw.topics) ? raw.topics.map((t) => String(t)).filter(Boolean) : [],
+    recommendedSkills: Array.isArray(raw.recommendedSkills)
+      ? raw.recommendedSkills.map((s) => String(s)).filter(Boolean)
+      : [],
+    keywords,
+    active: typeof raw.active === "boolean" ? raw.active : raw.status !== "inactive",
+    order: typeof raw.order === "number" ? raw.order : 99,
+  };
+}
 
 export function normalizeInterest(value?: string | null): CourseInterest {
   if (!value) return "general";
-  const cleaned = value.trim().toLowerCase() as CourseInterest;
-  return cleaned in TRACK_MAP ? cleaned : "general";
+  const cleaned = value.trim().toLowerCase();
+  return cleaned || "general";
 }
 
-export function getCourseTrack(value?: string | null): CourseTrack {
-  return TRACK_MAP[normalizeInterest(value)];
+export function getCourseTrack(value?: string | null, customTracks?: CourseTrack[]): CourseTrack {
+  const id = normalizeInterest(value);
+  if (id === "general") return GENERAL_TRACK;
+  const pool = customTracks && customTracks.length > 0 ? customTracks : COURSE_TRACKS;
+  const found = pool.find((t) => t.id.toLowerCase() === id) ?? COURSE_TRACKS.find((t) => t.id === id);
+  if (found) return found;
+  return {
+    id,
+    title: id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+    shortLabel: id.slice(0, 18),
+    defaultGoal: `Learn ${id.replace(/-/g, " ")}`,
+    icon: "ti-book",
+    badgeColor: "#0A2540",
+    badgeBg: "#e2e8f0",
+    level: "Mentored Track",
+    duration: "8–12 weeks",
+    description: "",
+    topics: [],
+    recommendedSkills: [],
+    keywords: [],
+  };
 }
 
-export function resolveCourseInterest(interest?: string | null, goal?: string | null): CourseInterest {
+export function resolveCourseInterest(
+  interest?: string | null,
+  goal?: string | null,
+  customTracks?: CourseTrack[]
+): CourseInterest {
+  const pool = customTracks && customTracks.length > 0 ? customTracks : COURSE_TRACKS;
   if (interest && interest.trim()) {
     const direct = normalizeInterest(interest);
     if (direct !== "general") return direct;
   }
   const text = (goal ?? "").trim().toLowerCase();
   if (!text) return "general";
-  for (const track of COURSE_TRACKS) {
-    if (track.keywords.some((kw) => text.includes(kw))) {
+  for (const track of pool) {
+    if (track.title && text.includes(track.title.toLowerCase())) {
+      return track.id;
+    }
+    if (track.defaultGoal && text.includes(track.defaultGoal.toLowerCase())) {
+      return track.id;
+    }
+    if (track.keywords.some((kw) => kw && text.includes(kw))) {
       return track.id;
     }
   }
@@ -181,6 +258,5 @@ export function filterQuestionsForInterest<T extends { interest?: string; order?
   if (normalizedTarget === "general") {
     return [...coreQuestions].sort(sortByOrder);
   }
-  // Present domain-specific questions first followed by general baseline questions
   return [...[...trackQuestions].sort(sortByOrder), ...[...coreQuestions].sort(sortByOrder)];
 }

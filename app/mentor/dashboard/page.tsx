@@ -17,7 +17,7 @@ import {
 } from "../../../lib/interview";
 import ResourceViewerModal from "../../../components/ResourceViewerModal";
 import { loadResourcePreview, ResourcePreviewResult, ResourcePreviewTarget } from "../../../lib/vault-files";
-import { filterQuestionsForInterest, getCourseTrack, resolveCourseInterest } from "../../../lib/courses";
+import { COURSE_TRACKS, CourseTrack, filterQuestionsForInterest, getCourseTrack, normalizeCourseDoc, resolveCourseInterest } from "../../../lib/courses";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface AssessmentAnswer {
@@ -778,6 +778,7 @@ function MentorDashboard() {
   const [allLearners, setAllLearners] = useState<Learner[]>([]);
   const [vaultItems, setVaultItems] = useState<VaultItem[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [courses, setCourses] = useState<CourseTrack[]>(COURSE_TRACKS);
   const [interviews, setInterviews] = useState<Interview[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
@@ -866,12 +867,20 @@ function MentorDashboard() {
   const loadData = useCallback(async () => {
     if (!user) return;
     try {
-      const [learnersSnap, vaultSnap, questionsSnap, interviewsSnap] = await Promise.all([
+      const [learnersSnap, vaultSnap, questionsSnap, interviewsSnap, coursesSnap] = await Promise.all([
         getDocs(collection(db, "learners")),
         getDocs(collection(db, "vault")),
         getDocs(query(collection(db, "questions"), orderBy("order"))),
         getDocs(collection(db, "interviews")),
+        getDocs(collection(db, "courses")),
       ]);
+
+      const loadedCourses = coursesSnap.empty
+        ? COURSE_TRACKS
+        : coursesSnap.docs
+            .map(d => normalizeCourseDoc(d.id, d.data() as Record<string, unknown>))
+            .sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.title.localeCompare(b.title));
+      setCourses(loadedCourses);
 
       setAllLearners(learnersSnap.docs.map(d => ({ id: d.id, ...d.data() } as Learner)));
       setVaultItems(
@@ -1435,8 +1444,8 @@ function MentorDashboard() {
   function WizardStepContent() {
     const l = wizardLearner!;
     const fullName = `${l.firstName} ${l.lastName}`;
-    const learnerInterest = resolveCourseInterest(l.interest, l.goal);
-    const learnerCourse = getCourseTrack(learnerInterest);
+    const learnerInterest = resolveCourseInterest(l.interest, l.goal, courses);
+    const learnerCourse = getCourseTrack(learnerInterest, courses);
 
     if (wizStep === 1) return (
       <div>
@@ -1512,7 +1521,7 @@ function MentorDashboard() {
         {reviewQuestions.length === 0 && <p style={{ color: "var(--g400)", fontSize: 15 }}>No assessment questions found.</p>}
         {reviewQuestions.map((q, qi) => {
           const recorded = answerMap.get(q.id);
-          const qTrack = getCourseTrack(q.interest);
+          const qTrack = getCourseTrack(q.interest, courses);
           return (
           <div key={q.id} style={{ background: "var(--w)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "13px 14px", marginBottom: 10 }}>
             <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".7px", color: "var(--g400)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
