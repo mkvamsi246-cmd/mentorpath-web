@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  collection, doc, getDocs, getDoc, setDoc, updateDoc,
+  collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc,
   orderBy, query, serverTimestamp
 } from "firebase/firestore";
 import { db } from "../../../lib/firebase";
@@ -279,6 +279,7 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
   const [showCreate, setShowCreate] = useState(false);
   const [showReset, setShowReset] = useState<{ name: string } | null>(null);
   const [showDac, setShowDac] = useState<{ id: string; name: string; active: boolean } | null>(null);
+  const [showDel, setShowDel] = useState<{ id: string; name: string } | null>(null);
   const [newPass, setNewPass] = useState("");
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", username: "", expertise: "", bio: "" });
 
@@ -315,6 +316,21 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
     setShowDac(null);
   }
 
+  async function deleteMentorAccount(id: string) {
+    try {
+      await Promise.all([
+        deleteDoc(doc(db, "mentors", id)),
+        deleteDoc(doc(db, "users", id)),
+      ]);
+      setShowDel(null);
+      load();
+      showToast("Mentor deleted from Cloud Firestore");
+    } catch (e) {
+      console.error(e);
+      showToast("Could not delete mentor");
+    }
+  }
+
   function genPass() {
     const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#";
     let p = "";
@@ -332,7 +348,7 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid var(--g100)", flexWrap: "wrap", gap: 10 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: "var(--g900)" }}>Mentor Accounts</div>
-            <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Deactivate only — accounts are never deleted</div>
+            <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Manage mentor accounts — deactivate or permanently delete</div>
           </div>
           <Btn onClick={() => setShowCreate(true)}><i className="ti ti-plus" />Add Mentor</Btn>
         </div>
@@ -368,6 +384,9 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
                       <button onClick={() => setShowDac({ id: m.id, name: m.name, active: m.status !== "inactive" })} style={{ ...btnSm, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 10px", borderRadius: 5, fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, cursor: "pointer", border: m.status !== "inactive" ? "1px solid #fecaca" : "1px solid #bbf7d0", background: m.status !== "inactive" ? "transparent" : "var(--gp)", color: m.status !== "inactive" ? "var(--red)" : "var(--green)" }}>
                         <i className={`ti ${m.status !== "inactive" ? "ti-user-off" : "ti-user-check"}`} />
                         {m.status !== "inactive" ? "Deactivate" : "Reactivate"}
+                      </button>
+                      <button type="button" onClick={() => setShowDel({ id: m.id, name: m.name })} title="Delete mentor" aria-label={`Delete ${m.name}`} style={{ background: "transparent", border: "1px solid #fecaca", borderRadius: 5, color: "var(--red)", cursor: "pointer", padding: "5px 8px", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <i className="ti ti-trash" style={{ fontSize: 13 }} />Delete
                       </button>
                     </div>
                   </td>
@@ -422,6 +441,16 @@ function MentorsTab({ showToast }: { showToast: (m: string) => void }) {
           </p>
         </Modal>
       )}
+
+      {/* Delete Mentor Confirm Modal */}
+      {showDel && (
+        <Modal open={true} onClose={() => setShowDel(null)} title="Delete Mentor"
+          footer={<><BtnO onClick={() => setShowDel(null)}>Cancel</BtnO><Btn onClick={() => deleteMentorAccount(showDel.id)} style={{ background: "var(--red)" }}><i className="ti ti-trash" />Delete Permanently</Btn></>}>
+          <p style={{ fontSize: 15, color: "var(--g500)", lineHeight: 1.65 }}>
+            Delete <b>{showDel.name}</b> from Cloud Firestore? This removes their mentor profile and access role permanently.
+          </p>
+        </Modal>
+      )}
     </>
   );
 }
@@ -437,6 +466,7 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
   const [showCreate, setShowCreate] = useState(false);
   const [showReset, setShowReset] = useState<{ name: string } | null>(null);
   const [showDac, setShowDac] = useState<{ id: string; name: string; active: boolean } | null>(null);
+  const [showDel, setShowDel] = useState<{ id: string; name: string } | null>(null);
   const [newPass, setNewPass] = useState("");
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", username: "" });
   const [showCsv, setShowCsv] = useState(false);
@@ -476,6 +506,22 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
     load();
     showToast(`Account ${!current ? "reactivated" : "deactivated"}`);
     setShowDac(null);
+  }
+
+  async function deleteLearnerAccount(id: string) {
+    try {
+      await Promise.all([
+        deleteDoc(doc(db, "learners", id)),
+        deleteDoc(doc(db, "roadmaps", id)),
+        deleteDoc(doc(db, "users", id)),
+      ]);
+      setShowDel(null);
+      load();
+      showToast("Learner deleted from Cloud Firestore");
+    } catch (e) {
+      console.error(e);
+      showToast("Could not delete learner");
+    }
   }
 
   function genPass() {
@@ -530,7 +576,7 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid var(--g100)", flexWrap: "wrap", gap: 10 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: "var(--g900)" }}>Learner Accounts</div>
-            <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Deactivate only — accounts are never deleted</div>
+            <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Manage learner accounts — deactivate or permanently delete</div>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <BtnO onClick={() => { setCsvRows([]); setShowCsv(true); }}><i className="ti ti-upload" />CSV Import</BtnO>
@@ -570,6 +616,9 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
                         <i className={`ti ${l.status !== "inactive" ? "ti-user-off" : "ti-user-check"}`} />
                         {l.status !== "inactive" ? "Deactivate" : "Reactivate"}
                       </button>
+                      <button type="button" onClick={() => setShowDel({ id: l.id, name: l.name })} title="Delete learner" aria-label={`Delete ${l.name}`} style={{ background: "transparent", border: "1px solid #fecaca", borderRadius: 5, color: "var(--red)", cursor: "pointer", padding: "5px 8px", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <i className="ti ti-trash" style={{ fontSize: 13 }} />Delete
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -608,6 +657,15 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
           footer={<><BtnO onClick={() => setShowDac(null)}>Cancel</BtnO><Btn onClick={() => toggleStatus(showDac.id, showDac.active)} style={{ background: showDac.active ? "var(--am)" : "var(--green)" }}><i className={`ti ${showDac.active ? "ti-user-off" : "ti-user-check"}`} />{showDac.active ? "Deactivate" : "Reactivate"}</Btn></>}>
           <p style={{ fontSize: 15, color: "var(--g500)", lineHeight: 1.65 }}>
             {showDac.active ? `${showDac.name} will immediately lose access. All data is preserved. You can reactivate anytime.` : `${showDac.name} will regain full access to MentorPath.`}
+          </p>
+        </Modal>
+      )}
+
+      {showDel && (
+        <Modal open={true} onClose={() => setShowDel(null)} title="Delete Learner"
+          footer={<><BtnO onClick={() => setShowDel(null)}>Cancel</BtnO><Btn onClick={() => deleteLearnerAccount(showDel.id)} style={{ background: "var(--red)" }}><i className="ti ti-trash" />Delete Permanently</Btn></>}>
+          <p style={{ fontSize: 15, color: "var(--g500)", lineHeight: 1.65 }}>
+            Delete <b>{showDel.name}</b> from Cloud Firestore? This removes their profile, roadmap, and access role permanently.
           </p>
         </Modal>
       )}
@@ -865,12 +923,29 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
   const [showInactive, setShowInactive] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [editItem, setEditItem] = useState<VaultItem | null>(null);
+  const [showDel, setShowDel] = useState<VaultItem | null>(null);
   const [form, setForm] = useState({ contentType: "video" as VaultItem["contentType"], title: "", url: "", meta: "", articleContent: "" });
 
   const load = useCallback(async () => {
     try {
       const snap = await getDocs(query(collection(db, "vault"), orderBy("order")));
-      setItems(snap.docs.map(d => ({ id: d.id, ...d.data() } as VaultItem)));
+      setItems(snap.docs.map(d => {
+        const raw = d.data() as Record<string, unknown>;
+        const ct = (raw.contentType ?? raw.type ?? "link") as VaultItem["contentType"];
+        const st = typeof raw.status === "string"
+          ? raw.status
+          : (raw.active === false ? "inactive" : "active");
+        return {
+          id: d.id,
+          contentType: ct,
+          title: String(raw.title ?? ""),
+          url: typeof raw.url === "string" ? raw.url : "",
+          meta: typeof raw.meta === "string" ? raw.meta : "",
+          articleContent: typeof raw.articleContent === "string" ? raw.articleContent : "",
+          status: st,
+          order: typeof raw.order === "number" ? raw.order : 99,
+        } as VaultItem;
+      }));
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   }, []);
@@ -890,13 +965,35 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
 
   async function toggleItem(id: string, current: string) {
     const next = current === "active" ? "inactive" : "active";
-    await updateDoc(doc(db, "vault", id), { status: next });
+    await updateDoc(doc(db, "vault", id), { status: next, active: next === "active" });
     load(); showToast(`Item ${next === "active" ? "activated" : "deactivated"}`);
+  }
+
+  async function deleteVaultItem(id: string) {
+    try {
+      await deleteDoc(doc(db, "vault", id));
+      setShowDel(null);
+      load();
+      showToast("Vault item deleted from Cloud Firestore");
+    } catch (e) {
+      console.error(e);
+      showToast("Could not delete vault item");
+    }
   }
 
   async function saveItem() {
     if (!form.title.trim()) { showToast("Please enter a title"); return; }
-    const data: Omit<VaultItem, "id"> = { contentType: form.contentType, title: form.title.trim(), url: form.url, meta: form.meta, articleContent: form.articleContent, status: "active", order: editItem?.order ?? items.length + 1 };
+    const data = {
+      contentType: form.contentType,
+      type: form.contentType,
+      title: form.title.trim(),
+      url: form.url,
+      meta: form.meta,
+      articleContent: form.articleContent,
+      status: editItem?.status ?? "active",
+      active: (editItem?.status ?? "active") !== "inactive",
+      order: editItem?.order ?? items.length + 1,
+    };
     if (editItem) {
       await updateDoc(doc(db, "vault", editItem.id), data);
       showToast("Vault item updated");
@@ -968,16 +1065,28 @@ function VaultTab({ showToast }: { showToast: (m: string) => void }) {
                   {item.meta}{item.status === "inactive" ? <span style={{ color: "var(--am)", fontWeight: 600 }}> · Inactive — existing roadmaps unaffected</span> : ""}
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+              <div style={{ display: "flex", gap: 4, flexShrink: 0, flexWrap: "wrap" }}>
                 <button onClick={() => openEdit(item)} style={{ background: "transparent", border: "1px solid var(--g200)", borderRadius: 5, color: "var(--g400)", cursor: "pointer", padding: "4px 7px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3 }}><i className="ti ti-edit" style={{ fontSize: 12 }} />Edit</button>
                 <button onClick={() => toggleItem(item.id, item.status)} style={{ background: "transparent", border: `1px solid ${item.status !== "inactive" ? "#fcd34d" : "#86efac"}`, borderRadius: 5, color: item.status !== "inactive" ? "var(--am)" : "var(--green)", cursor: "pointer", padding: "4px 7px", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 3 }}>
                   <i className={`ti ${item.status !== "inactive" ? "ti-eye-off" : "ti-eye"}`} style={{ fontSize: 12 }} />{item.status !== "inactive" ? "Deactivate" : "Activate"}
+                </button>
+                <button type="button" onClick={() => setShowDel(item)} title="Delete vault item" aria-label={`Delete ${item.title}`} style={{ background: "transparent", border: "1px solid #fecaca", borderRadius: 5, color: "var(--red)", cursor: "pointer", padding: "4px 7px", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <i className="ti ti-trash" style={{ fontSize: 12 }} />Delete
                 </button>
               </div>
             </div>
           ))}
         </div>
       </div>
+
+      {showDel && (
+        <Modal open={true} onClose={() => setShowDel(null)} title="Delete Vault Resource"
+          footer={<><BtnO onClick={() => setShowDel(null)}>Cancel</BtnO><Btn onClick={() => deleteVaultItem(showDel.id)} style={{ background: "var(--red)" }}><i className="ti ti-trash" />Delete Permanently</Btn></>}>
+          <p style={{ fontSize: 15, color: "var(--g500)", lineHeight: 1.65 }}>
+            Delete <b>{showDel.title}</b> from Cloud Firestore? This removes it from the Content Vault permanently.
+          </p>
+        </Modal>
+      )}
 
       {/* Add/Edit Vault Modal */}
       <Modal open={showAdd} onClose={() => { setShowAdd(false); setEditItem(null); }} title={editItem ? "Edit Vault Item" : "Add to Vault"} subtitle="Add a learning resource"

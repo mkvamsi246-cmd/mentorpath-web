@@ -231,30 +231,34 @@ async function seed() {
   for (const v of VAULT_ITEMS) {
     log(`vault/${v.id}`);
     await patchDoc(`vault/${v.id}`, {
-      type: str(v.type), title: str(v.title),
+      type: str(v.type), contentType: str(v.type), title: str(v.title),
       meta: str(v.meta || ""), url: str(v.url || ""),
-      active: bool(v.active), order: int(v.order),
+      active: bool(v.active), status: str(v.active ? "active" : "inactive"),
+      order: int(v.order),
     });
     ok();
   }
 
-  // 6. Roadmap for Aditya (uid lookup by email)
-  console.log("\n── roadmaps (Aditya Kumar sample) ──────");
+  // 6. Roadmaps (Aditya Kumar, Priya Sharma, Ananya Singh)
+  console.log("\n── roadmaps ─────────────────────────────");
   const adityaUid = learnerUidMap["akumar"];
+  const priyaUid = learnerUidMap["psharma"];
+  const ananyaUid = learnerUidMap["asingh"];
   const schenUid = mentorUidMap["schen"];
+  const rpatelUid = mentorUidMap["rpatel"];
+  const seedNow = new Date();
+  const localDateOffset = (days) => {
+    const d = new Date(seedNow.getTime() + days * 24 * 60 * 60 * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
   if (adityaUid) {
     log(`roadmaps/${adityaUid}`);
-    const seedNow = new Date();
-    const localDateOffset = (days) => {
-      const d = new Date(seedNow.getTime() + days * 24 * 60 * 60 * 1000);
-      const pad = (n) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    };
     const roadmapItems = [
-      { id: "rm1", title: "Intro to Product Management", type: "video", vaultId: "v1", targetDate: localDateOffset(7), status: "done" },
-      { id: "rm2", title: "PM Fundamentals — Medium", type: "link", vaultId: "l1", targetDate: localDateOffset(14), status: "done" },
-      { id: "rm3", title: "Career Transition Guide", type: "pdf", vaultId: "p1", targetDate: localDateOffset(21), status: "inprog" },
-      { id: "rm4", title: "From Engineer to PM: A Real Story", type: "article", vaultId: "a1", targetDate: localDateOffset(28), status: "todo" },
+      { id: "rm1", title: "Intro to Product Management", type: "video", vaultId: "v1", url: "https://youtube.com", targetDate: localDateOffset(7), status: "done" },
+      { id: "rm2", title: "PM Fundamentals — Medium", type: "link", vaultId: "l1", url: "https://medium.com", targetDate: localDateOffset(14), status: "done" },
+      { id: "rm3", title: "Career Transition Guide", type: "pdf", vaultId: "p1", url: "", targetDate: localDateOffset(21), status: "inprog" },
+      { id: "rm4", title: "From Engineer to PM: A Real Story", type: "article", vaultId: "a1", url: "", targetDate: localDateOffset(28), status: "todo" },
     ];
     await patchDoc(`roadmaps/${adityaUid}`, {
       learnerId: str(adityaUid),
@@ -267,11 +271,61 @@ async function seed() {
       status: str("active"),
       items: arr(roadmapItems.map(item => mapVal({
         id: str(item.id), title: str(item.title), type: str(item.type),
-        vaultId: str(item.vaultId), targetDate: str(item.targetDate), status: str(item.status),
+        vaultId: str(item.vaultId), url: str(item.url), targetDate: str(item.targetDate), status: str(item.status),
         addedByMentorId: str(schenUid || ""), addedByMentorName: str("Sarah Chen"),
       }))),
     });
-    ok("(feedback + notes + 4 items written)");
+    ok("(akumar: 4 items)");
+  }
+  if (priyaUid) {
+    log(`roadmaps/${priyaUid}`);
+    const priyaItems = [
+      { id: "prm1", title: "Data Science for Beginners", type: "video", vaultId: "v3", url: "https://youtube.com", targetDate: localDateOffset(7), status: "done" },
+      { id: "prm2", title: "Data Science Roadmap 2026", type: "link", vaultId: "l2", url: "https://towardsdatascience.com", targetDate: localDateOffset(14), status: "done" },
+      { id: "prm3", title: "Career Transition Guide", type: "pdf", vaultId: "p1", url: "", targetDate: localDateOffset(21), status: "inprog" },
+      { id: "prm4", title: "Agile & Scrum Fundamentals", type: "video", vaultId: "v2", url: "https://youtube.com", targetDate: localDateOffset(28), status: "todo" },
+      { id: "prm5", title: "From Engineer to PM: A Real Story", type: "article", vaultId: "a1", url: "", targetDate: localDateOffset(35), status: "todo" },
+    ];
+    await patchDoc(`roadmaps/${priyaUid}`, {
+      learnerId: str(priyaUid),
+      learnerName: str("Priya Sharma"),
+      mentorId: str(rpatelUid || ""),
+      mentorName: str("Raj Patel"),
+      feedback: str("Strong analytical mindset. Needs to focus on visualization and communication of insights."),
+      notes: str("Focus on data storytelling and hands-on analysis exercises."),
+      targetDate: str(localDateOffset(42)),
+      status: str("active"),
+      items: arr(priyaItems.map(item => mapVal({
+        id: str(item.id), title: str(item.title), type: str(item.type),
+        vaultId: str(item.vaultId), url: str(item.url), targetDate: str(item.targetDate), status: str(item.status),
+        addedByMentorId: str(rpatelUid || ""), addedByMentorName: str("Raj Patel"),
+      }))),
+    });
+    ok("(psharma: 5 items)");
+  }
+  if (ananyaUid) {
+    log(`roadmaps/${ananyaUid}`);
+    const ananyaItems = [
+      { id: "arm1", title: "Intro to Product Management", type: "video", vaultId: "v1", url: "https://youtube.com", targetDate: localDateOffset(7), status: "done" },
+      { id: "arm2", title: "Career Transition Guide", type: "pdf", vaultId: "p1", url: "", targetDate: localDateOffset(14), status: "done" },
+      { id: "arm3", title: "From Engineer to PM: A Real Story", type: "article", vaultId: "a1", url: "", targetDate: localDateOffset(21), status: "done" },
+    ];
+    await patchDoc(`roadmaps/${ananyaUid}`, {
+      learnerId: str(ananyaUid),
+      learnerName: str("Ananya Singh"),
+      mentorId: str(schenUid || ""),
+      mentorName: str("Sarah Chen"),
+      feedback: str("Exceptional performance. Ready for the next step."),
+      notes: str("Great job finishing all roadmap milestones!"),
+      targetDate: str(localDateOffset(28)),
+      status: str("active"),
+      items: arr(ananyaItems.map(item => mapVal({
+        id: str(item.id), title: str(item.title), type: str(item.type),
+        vaultId: str(item.vaultId), url: str(item.url), targetDate: str(item.targetDate), status: str(item.status),
+        addedByMentorId: str(schenUid || ""), addedByMentorName: str("Sarah Chen"),
+      }))),
+    });
+    ok("(asingh: 3 items)");
   }
 
   // 7. Pairs

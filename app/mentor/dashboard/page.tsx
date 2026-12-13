@@ -61,9 +61,30 @@ interface RoadmapItem {
   targetDate: string;
   status?: "todo" | "inprog" | "done";
   meta?: string;
+  url?: string;
   addedByMentorId?: string;
   addedByMentorName?: string;
   completedNotified?: boolean;
+}
+
+function normalizeVaultDoc(id: string, raw: Record<string, unknown>): VaultItem {
+  const rawType = raw.type ?? raw.contentType ?? "link";
+  const type: VaultItem["type"] =
+    rawType === "video" || rawType === "link" || rawType === "pdf" || rawType === "article"
+      ? rawType
+      : "link";
+  const active =
+    typeof raw.active === "boolean"
+      ? raw.active
+      : raw.status !== "inactive";
+  return {
+    id,
+    type,
+    title: String(raw.title ?? ""),
+    meta: typeof raw.meta === "string" ? raw.meta : undefined,
+    url: typeof raw.url === "string" ? raw.url : undefined,
+    active,
+  };
 }
 
 interface AssignedRoadmap {
@@ -360,6 +381,7 @@ function RoadmapProgressModal({
   const [selectedVaultId, setSelectedVaultId] = useState("");
   const [resourceDate, setResourceDate] = useState("");
   const [adding, setAdding] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
   const [addError, setAddError] = useState("");
 
   useEffect(() => {
@@ -417,6 +439,7 @@ function RoadmapProgressModal({
           targetDate: resourceDate || "",
           status: "todo",
           ...(vaultChoice.meta ? { meta: vaultChoice.meta } : {}),
+          ...(vaultChoice.url && /^https?:\/\//i.test(vaultChoice.url) ? { url: vaultChoice.url } : {}),
           addedByMentorId: currentUserId,
           addedByMentorName: currentUserName,
         };
@@ -445,6 +468,40 @@ function RoadmapProgressModal({
       setAddError(err instanceof Error ? err.message : "Could not add resource.");
     }
     setAdding(false);
+  }
+
+  async function handleDeleteResource(itemId: string, itemTitle: string) {
+    setAddError("");
+    setDeletingItemId(itemId);
+    try {
+      await runTransaction(db, async (tx) => {
+        const rmRef = doc(db, "roadmaps", learner.id);
+        const rmSnap = await tx.get(rmRef);
+        if (!rmSnap.exists()) return;
+        const rmData = rmSnap.data() as AssignedRoadmap;
+        const currItems: RoadmapItem[] = Array.isArray(rmData.items) ? rmData.items : [];
+        const nextItems = currItems.filter((i) => i.id !== itemId);
+        const nextDone = nextItems.filter((i) => i.status === "done").length;
+        const nextPct = nextItems.length > 0 ? Math.round((nextDone / nextItems.length) * 100) : 0;
+        const nextStatus = nextPct === 100 && nextItems.length > 0 ? "completed" : "roadmap";
+        const nextCurrent =
+          nextItems.find((i) => i.status === "inprog")?.title ??
+          nextItems.find((i) => !i.status || i.status === "todo")?.title ??
+          "";
+
+        tx.update(rmRef, { items: nextItems });
+        tx.update(doc(db, "learners", learner.id), {
+          progress: nextPct,
+          status: nextStatus,
+          currentItem: nextCurrent,
+        });
+      });
+      onResourceAdded(`Removed "${itemTitle}" from ${learner.firstName}'s roadmap`);
+    } catch (err) {
+      console.error(err);
+      setAddError(err instanceof Error ? err.message : "Could not delete resource.");
+    }
+    setDeletingItemId(null);
   }
 
   return (
@@ -525,7 +582,30 @@ function RoadmapProgressModal({
                           {addedBy && <span>{item.targetDate ? "· " : ""}Added by {addedBy}</span>}
                         </div>
                       </div>
-                      <Badge cls={statusBadgeCls}>{statusText}</Badge>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                        {item.url && /^https?:\/\//i.test(item.url) && (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ background: "transparent", color: "var(--info)", border: "1px solid #bfdbfe", borderRadius: 5, padding: "3px 7px", fontSize: 12, fontWeight: 600, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 3 }}
+                          >
+                            <i className="ti ti-external-link" style={{ fontSize: 11 }} />Open
+                          </a>
+                        )}
+                        <Badge cls={statusBadgeCls}>{statusText}</Badge>
+                        <button
+                          type="button"
+                          disabled={deletingItemId === item.id}
+                          onClick={() => void handleDeleteResource(item.id, item.title)}
+                          title="Delete resource from roadmap"
+                          aria-label={`Delete ${item.title}`}
+                          style={{ background: "transparent", border: "1px solid #fecaca", borderRadius: 5, color: "var(--red)", cursor: deletingItemId === item.id ? "wait" : "pointer", padding: "3px 7px", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 3 }}
+                        >
+                          <i className="ti ti-trash" style={{ fontSize: 12 }} />
+                          {deletingItemId === item.id ? "…" : "Delete"}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -691,7 +771,11 @@ function MentorDashboard() {
       ]);
 
       setAllLearners(learnersSnap.docs.map(d => ({ id: d.id, ...d.data() } as Learner)));
-      setVaultItems(vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as VaultItem)).filter(v => v.active !== false));
+      setVaultItems(
+        vaultSnap.docs
+          .map(d => normalizeVaultDoc(d.id, d.data() as Record<string, unknown>))
+          .filter(v => v.active !== false)
+      );
       setQuestions(questionsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Question)));
 
       const loadedInterviews = interviewsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Interview));
@@ -747,6 +831,18 @@ function MentorDashboard() {
       (e) => console.error(e)
     );
 
+    const unsubVault = onSnapshot(
+      collection(db, "vault"),
+      (snap) => {
+        setVaultItems(
+          snap.docs
+            .map(d => normalizeVaultDoc(d.id, d.data() as Record<string, unknown>))
+            .filter(v => v.active !== false)
+        );
+      },
+      (e) => console.error(e)
+    );
+
     const unsubNotifications = onSnapshot(
       query(collection(db, "notifications"), where("userId", "==", user.uid)),
       (snap) => {
@@ -764,6 +860,7 @@ function MentorDashboard() {
     return () => {
       unsubLearners();
       unsubInterviews();
+      unsubVault();
       unsubNotifications();
     };
   }, [authLoading, user]);
@@ -832,7 +929,14 @@ function MentorDashboard() {
     if (next.has(item.id)) {
       next.delete(item.id);
     } else {
-      next.set(item.id, { id: item.id, title: item.title, type: item.type, targetDate: "" });
+      next.set(item.id, {
+        id: item.id,
+        title: item.title,
+        type: item.type,
+        targetDate: "",
+        ...(item.meta ? { meta: item.meta } : {}),
+        ...(item.url && /^https?:\/\//i.test(item.url) ? { url: item.url } : {}),
+      });
     }
     setSelectedItems(next);
   }

@@ -49,6 +49,7 @@ interface RoadmapItem {
   targetDate?: string;
   status?: "todo" | "inprog" | "done";
   meta?: string;
+  url?: string;
   addedByMentorId?: string;
   addedByMentorName?: string;
   completedNotified?: boolean;
@@ -258,7 +259,11 @@ export default function LearnerDashboard() {
     const unsubRoadmap = onSnapshot(
       roadmapRef,
       (snap) => {
-        if (!snap.exists()) return;
+        if (!snap.exists()) {
+          setRoadmap(null);
+          setRoadmapItems([]);
+          return;
+        }
         const rm = snap.data() as RoadmapDoc;
         setRoadmap(rm);
         setRoadmapItems(rm.items ?? []);
@@ -1038,11 +1043,23 @@ export default function LearnerDashboard() {
                           {item.addedByMentorName && <><span>·</span><span>Added by {item.addedByMentorName}</span></>}
                         </div>
                       </div>
-                      <select value={status} onChange={e => updateItemStatus(item.id, e.target.value as "todo" | "inprog" | "done")} style={{ padding: "5px 9px", border: `1.5px solid ${sc.border}`, borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, fontWeight: 600, color: sc.color, background: sc.bg, outline: "none", cursor: "pointer" }}>
-                        <option value="todo">To Do</option>
-                        <option value="inprog">In Progress</option>
-                        <option value="done">Done ✓</option>
-                      </select>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+                        {item.url && /^https?:\/\//i.test(item.url) && (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ background: "transparent", color: "var(--navy)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "5px 9px", fontSize: 13, fontWeight: 700, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+                          >
+                            <i className="ti ti-external-link" style={{ fontSize: 12 }} />Open
+                          </a>
+                        )}
+                        <select value={status} onChange={e => updateItemStatus(item.id, e.target.value as "todo" | "inprog" | "done")} style={{ padding: "5px 9px", border: `1.5px solid ${sc.border}`, borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, fontWeight: 600, color: sc.color, background: sc.bg, outline: "none", cursor: "pointer" }}>
+                          <option value="todo">To Do</option>
+                          <option value="inprog">In Progress</option>
+                          <option value="done">Done ✓</option>
+                        </select>
+                      </div>
                     </div>
                   );
                 })}
