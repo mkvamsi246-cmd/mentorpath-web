@@ -110,22 +110,103 @@ const MENTOR_DATA = [
 ];
 
 const LEARNER_DATA = [
-  { username: "akumar",  firstName: "Aditya", lastName: "Kumar",  email: "akumar@mentorpath.com",  goal: "Become a Product Manager", mentorUsername: "schen",  skills: ["Business Analysis","Agile","Java","SQL","Stakeholder Mgmt"], status: "roadmap",         progress: 50,  onboardingComplete: true,  assessmentSubmitted: true,  mentorExpertise: "Product Management", mentorFeedback: "Aditya has a strong technical foundation. Key focus areas: stakeholder communication and product strategy. Written responses show great self-awareness — ready to dive in." },
-  { username: "psharma", firstName: "Priya",  lastName: "Sharma", email: "psharma@mentorpath.com", goal: "Become a Data Analyst",    mentorUsername: "rpatel", skills: ["Python","Excel","SQL","Statistics"],                         status: "roadmap",         progress: 40,  onboardingComplete: true,  assessmentSubmitted: true,  mentorExpertise: "Data Science",       mentorFeedback: "Strong analytical mindset. Needs to focus on visualization and communication of insights." },
-  { username: "tbrown",  firstName: "Tom",    lastName: "Brown",  email: "tbrown@mentorpath.com",  goal: "Become a UX Designer",     mentorUsername: null,     skills: ["Figma","HTML","CSS"],                                        status: "awaiting-mentor", progress: 0,   onboardingComplete: true,  assessmentSubmitted: true,  mentorExpertise: null,                 mentorFeedback: null },
-  { username: "asingh",  firstName: "Ananya", lastName: "Singh",  email: "asingh@mentorpath.com",  goal: "Become a Business Analyst",mentorUsername: "schen",  skills: ["Excel","SQL","JIRA","Tableau","Stakeholder Mgmt"],           status: "completed",       progress: 100, onboardingComplete: true,  assessmentSubmitted: true,  mentorExpertise: "Product Management", mentorFeedback: "Exceptional performance. Ready for the next step." },
-  { username: "cmendez", firstName: "Carlos", lastName: "Mendez", email: "cmendez@mentorpath.com", goal: "Become a Product Manager", mentorUsername: null,     skills: [],                                                            status: "awaiting-mentor", progress: 0,   onboardingComplete: false, assessmentSubmitted: false, mentorExpertise: null,                 mentorFeedback: null },
+  {
+    username: "akumar", firstName: "Aditya", lastName: "Kumar", email: "akumar@mentorpath.com",
+    goal: "Become a Product Manager", interest: "product-management", courseTitle: "Product Management",
+    mentorUsername: "schen", skills: ["Business Analysis","Agile","Java","SQL","Stakeholder Mgmt"],
+    status: "roadmap", progress: 50, onboardingComplete: true, assessmentSubmitted: true,
+    mentorExpertise: "Product Management", mentorFeedback: "Aditya has a strong technical foundation. Key focus areas: stakeholder communication and product strategy. Written responses show great self-awareness — ready to dive in.",
+    assessmentAnswers: [
+      { questionId: "pm_q1", type: "mcq", interest: "product-management", question: "Which framework prioritizes features using Reach, Impact, Confidence, and Effort?", answer: 1 },
+      { questionId: "pm_q2", type: "mcq", interest: "product-management", question: "What is the primary purpose of a North Star metric?", answer: 2 },
+      { questionId: "pm_q3", type: "written", interest: "product-management", question: "You noticed checkout drop-off jumped 15% this week. How would you investigate and prioritize a fix?", answer: "Segment the funnel by device/payment method, review session recordings and error logs, interview affected users, and prioritize the highest-impact fix with engineering." },
+      { questionId: "q1", type: "mcq", interest: "general", question: "How many years of work experience do you have?", answer: 1 },
+      { questionId: "q2", type: "written", interest: "general", question: "Describe your biggest professional challenge and how you overcame it.", answer: "Coordinating a cross-team API migration under a tight deadline by aligning stakeholders on shared milestones." },
+      { questionId: "q3", type: "mcq", interest: "general", question: "What is your preferred learning style?", answer: 2 },
+    ],
+  },
+  {
+    username: "psharma", firstName: "Priya", lastName: "Sharma", email: "psharma@mentorpath.com",
+    goal: "Become a Data Analyst", interest: "data-science", courseTitle: "Data Science & Analytics",
+    mentorUsername: "rpatel", skills: ["Python","Excel","SQL","Statistics"],
+    status: "roadmap", progress: 40, onboardingComplete: true, assessmentSubmitted: true,
+    mentorExpertise: "Data Science", mentorFeedback: "Strong analytical mindset. Needs to focus on visualization and communication of insights.",
+    assessmentAnswers: [
+      { questionId: "ds_q1", type: "mcq", interest: "data-science", question: "Which SQL clause filters rows AFTER aggregation (GROUP BY)?", answer: 2 },
+      { questionId: "ds_q2", type: "mcq", interest: "data-science", question: "How do you validate whether an A/B test change is statistically reliable?", answer: 1 },
+      { questionId: "ds_q3", type: "written", interest: "data-science", question: "Explain how you would clean a messy dataset and present insights to a non-technical executive.", answer: "Check missing/duplicate values and outliers, document assumptions, then summarize 3 actionable KPI takeaways using simple charts." },
+      { questionId: "q1", type: "mcq", interest: "general", question: "How many years of work experience do you have?", answer: 1 },
+      { questionId: "q2", type: "written", interest: "general", question: "Describe your biggest professional challenge and how you overcame it.", answer: "Automated manual weekly Excel reporting using SQL and Python scripts, saving 6 hours per week." },
+      { questionId: "q3", type: "mcq", interest: "general", question: "What is your preferred learning style?", answer: 2 },
+    ],
+  },
+  {
+    username: "tbrown", firstName: "Tom", lastName: "Brown", email: "tbrown@mentorpath.com",
+    goal: "Become a UX Designer", interest: "ux-design", courseTitle: "UX & Product Design",
+    mentorUsername: null, skills: ["Figma","HTML","CSS"],
+    status: "awaiting-mentor", progress: 0, onboardingComplete: true, assessmentSubmitted: true,
+    mentorExpertise: null, mentorFeedback: null,
+    assessmentAnswers: [
+      { questionId: "ux_q1", type: "mcq", interest: "ux-design", question: "When is the best time to run guerrilla usability testing on a new flow?", answer: 0 },
+      { questionId: "ux_q2", type: "mcq", interest: "ux-design", question: "Why is WCAG contrast ratio important in UI components?", answer: 1 },
+      { questionId: "ux_q3", type: "written", interest: "ux-design", question: "Describe how you would redesign an onboarding screen that confuses first-time mobile users.", answer: "Audit user drop-off points, run 5 quick usability tests with clickable Figma prototypes, and simplify the primary CTA hierarchy." },
+      { questionId: "q1", type: "mcq", interest: "general", question: "How many years of work experience do you have?", answer: 0 },
+      { questionId: "q2", type: "written", interest: "general", question: "Describe your biggest professional challenge and how you overcame it.", answer: "Balanced tight sprint timelines with user accessibility fixes by building reusable Figma component tokens." },
+      { questionId: "q3", type: "mcq", interest: "general", question: "What is your preferred learning style?", answer: 2 },
+    ],
+  },
+  {
+    username: "asingh", firstName: "Ananya", lastName: "Singh", email: "asingh@mentorpath.com",
+    goal: "Transition to Business Analysis", interest: "business-analysis", courseTitle: "Business Analysis",
+    mentorUsername: "schen", skills: ["Excel","SQL","JIRA","Tableau","Stakeholder Mgmt"],
+    status: "completed", progress: 100, onboardingComplete: true, assessmentSubmitted: true,
+    mentorExpertise: "Product Management", mentorFeedback: "Exceptional performance. Ready for the next step.",
+    assessmentAnswers: [
+      { questionId: "ba_q1", type: "mcq", interest: "business-analysis", question: "What does an As-Is vs To-Be process map clarify?", answer: 1 },
+      { questionId: "ba_q2", type: "mcq", interest: "business-analysis", question: "Which format best expresses unambiguous behavioral acceptance criteria?", answer: 2 },
+      { questionId: "ba_q3", type: "written", interest: "business-analysis", question: "Two department leads disagree on a new workflow requirement. How do you align them?", answer: "Facilitate a joint workshop mapping measurable business outcomes, surface constraints explicitly, and document agreed priority trade-offs." },
+      { questionId: "q1", type: "mcq", interest: "general", question: "How many years of work experience do you have?", answer: 2 },
+      { questionId: "q2", type: "written", interest: "general", question: "Describe your biggest professional challenge and how you overcame it.", answer: "Resolved conflicting stakeholder requirements across finance and ops through shared KPI definitions." },
+      { questionId: "q3", type: "mcq", interest: "general", question: "What is your preferred learning style?", answer: 3 },
+    ],
+  },
+  {
+    username: "cmendez", firstName: "Carlos", lastName: "Mendez", email: "cmendez@mentorpath.com",
+    goal: "", interest: "general", courseTitle: "",
+    mentorUsername: null, skills: [],
+    status: "awaiting-mentor", progress: 0, onboardingComplete: false, assessmentSubmitted: false,
+    mentorExpertise: null, mentorFeedback: null,
+  },
 ];
 
 const QUESTIONS = [
-  { id: "q1", type: "mcq",     question: "How many years of work experience do you have?",       choices: ["Less than 1 year","1–3 years","3–6 years","6+ years"], correctIndex: 1, order: 1 },
-  { id: "q2", type: "written", question: "Describe your biggest professional challenge and how you overcame it.",                                                                          order: 2 },
-  { id: "q3", type: "mcq",     question: "What is your preferred learning style?",               choices: ["Video courses","Reading articles","Hands-on projects","Live mentoring"], correctIndex: 2, order: 3 },
-  { id: "q4", type: "written", question: "What specific skills do you want to fill through this mentoring journey?",                                                                      order: 4 },
-  { id: "q5", type: "mcq",     question: "How much time can you dedicate to learning each week?",choices: ["1–2 hours","3–5 hours","6–10 hours","10+ hours"], correctIndex: 1, order: 5 },
-  { id: "q6", type: "mcq",     question: "What best describes your current role?",               choices: ["Student / Fresh Graduate","Individual Contributor","Team Lead","Manager+"], correctIndex: 1, order: 6 },
-  { id: "q7", type: "written", question: "Where do you see yourself in 5 years?",                                                                                                        order: 7 },
-  { id: "q8", type: "written", question: "Which tools or technologies are you most keen to learn?",                                                                                      order: 8 },
+  { id: "q1", interest: "general", type: "mcq", question: "How many years of work experience do you have?", choices: ["Less than 1 year","1–3 years","3–6 years","6+ years"], correctIndex: 1, order: 1 },
+  { id: "q2", interest: "general", type: "written", question: "Describe your biggest professional challenge and how you overcame it.", order: 2 },
+  { id: "q3", interest: "general", type: "mcq", question: "What is your preferred learning style?", choices: ["Video courses","Reading articles","Hands-on projects","Live mentoring"], correctIndex: 2, order: 3 },
+
+  { id: "pm_q1", interest: "product-management", type: "mcq", question: "Which framework prioritizes features using Reach, Impact, Confidence, and Effort?", choices: ["SWOT","RICE","MoSCoW","Kanban"], correctIndex: 1, order: 10 },
+  { id: "pm_q2", interest: "product-management", type: "mcq", question: "What is the primary purpose of a North Star metric?", choices: ["Track server uptime","Count total lines of code","Align the team around core customer value delivered","Replace all engineering KPIs"], correctIndex: 2, order: 11 },
+  { id: "pm_q3", interest: "product-management", type: "written", question: "You noticed checkout drop-off jumped 15% this week. How would you investigate and prioritize a fix?", order: 12 },
+
+  { id: "ds_q1", interest: "data-science", type: "mcq", question: "Which SQL clause filters groups AFTER aggregation (GROUP BY)?", choices: ["WHERE","ORDER BY","HAVING","DISTINCT"], correctIndex: 2, order: 20 },
+  { id: "ds_q2", interest: "data-science", type: "mcq", question: "How do you validate whether an A/B test change is statistically reliable?", choices: ["Stop early when green","Check sample size, p-value/confidence interval, and guardrail metrics","Test only on weekends","Pick the largest single user segment"], correctIndex: 1, order: 21 },
+  { id: "ds_q3", interest: "data-science", type: "written", question: "Explain how you would clean a messy dataset and present insights to a non-technical executive.", order: 22 },
+
+  { id: "ux_q1", interest: "ux-design", type: "mcq", question: "When is the best time to run lightweight usability testing on a new flow?", choices: ["Early on low-fidelity wireframes/prototypes before engineering build","Only after public launch","Never if designers agree","Once per year"], correctIndex: 0, order: 30 },
+  { id: "ux_q2", interest: "ux-design", type: "mcq", question: "Why is WCAG contrast ratio important in UI components?", choices: ["Makes animations faster","Ensures readability for users with low vision or color blindness","Reduces bundle size","Replaces keyboard navigation"], correctIndex: 1, order: 31 },
+  { id: "ux_q3", interest: "ux-design", type: "written", question: "Describe how you would redesign an onboarding screen that confuses first-time mobile users.", order: 32 },
+
+  { id: "ba_q1", interest: "business-analysis", type: "mcq", question: "What does an As-Is vs To-Be process map clarify?", choices: ["Server rack wiring","Current bottlenecks compared to the target improved workflow","Frontend CSS styling","Hiring budgets"], correctIndex: 1, order: 40 },
+  { id: "ba_q2", interest: "business-analysis", type: "mcq", question: "Which format best expresses unambiguous behavioral acceptance criteria?", choices: ["Random bullet notes","Verbal Slack messages","Given / When / Then scenarios","Database schema dumps"], correctIndex: 2, order: 41 },
+  { id: "ba_q3", interest: "business-analysis", type: "written", question: "Two department leads disagree on a new workflow requirement. How do you align them?", order: 42 },
+
+  { id: "se_q1", interest: "software-engineering", type: "mcq", question: "Which HTTP method is designed to be idempotent when updating an existing resource?", choices: ["POST","PUT","CONNECT","TRACE"], correctIndex: 1, order: 50 },
+  { id: "se_q2", interest: "software-engineering", type: "mcq", question: "What is the primary benefit of writing unit and integration tests before refactoring?", choices: ["Removes the need for version control","Prevents regressions and verifies existing behavior safely","Doubles CPU speed","Automatically deploys code"], correctIndex: 1, order: 51 },
+  { id: "se_q3", interest: "software-engineering", type: "written", question: "A critical API endpoint slows down 10x during peak traffic. Walk through how you would diagnose and fix it.", order: 52 },
+
+  { id: "mk_q1", interest: "marketing", type: "mcq", question: "For sustainable SaaS growth, how should Customer Lifetime Value (LTV) relate to CAC?", choices: ["LTV should be significantly higher than CAC (e.g. 3:1+)","CAC must exceed LTV","Ignore CAC completely","Only count social followers"], correctIndex: 0, order: 60 },
+  { id: "mk_q2", interest: "marketing", type: "mcq", question: "What makes a landing page A/B test trustworthy?", choices: ["Changing 6 elements at once","Testing one clear hypothesis with sufficient traffic split evenly","Stopping after 10 clicks","Asking friends on Slack"], correctIndex: 1, order: 61 },
+  { id: "mk_q3", interest: "marketing", type: "written", question: "Click-through rate is high on an ad campaign, but sign-ups are low. What would you check and change?", order: 62 },
 ];
 
 const VAULT_ITEMS = [
@@ -227,11 +308,22 @@ async function seed() {
       firstName: str(l.firstName), lastName: str(l.lastName),
       username: str(l.username), email: str(l.email),
       goal: str(l.goal || ""),
+      interest: str(l.interest || "general"),
+      courseTitle: str(l.courseTitle || ""),
       skills: strArr(l.skills),
       status: str(l.status), progress: int(l.progress),
       onboardingComplete: bool(l.onboardingComplete),
       assessmentSubmitted: bool(l.assessmentSubmitted),
     };
+    if (l.assessmentAnswers) {
+      fields.assessmentAnswers = arr(l.assessmentAnswers.map((ans) => mapVal({
+        questionId: str(ans.questionId),
+        type: str(ans.type),
+        interest: str(ans.interest || "general"),
+        question: str(ans.question),
+        answer: typeof ans.answer === "number" ? int(ans.answer) : str(ans.answer),
+      })));
+    }
     if (mentorUid) fields.mentorId = str(mentorUid);
     if (mentorItem) {
       fields.mentorName = str(`${mentorItem.firstName} ${mentorItem.lastName}`);
@@ -244,9 +336,15 @@ async function seed() {
   }
 
   console.log("\n── questions collection ─────────────────");
+  for (const legacyQ of ["q4", "q5", "q6", "q7", "q8"]) {
+    await fetch(`${FS_BASE}/questions/${legacyQ}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+  }
   for (const q of QUESTIONS) {
     log(`questions/${q.id}`);
-    const fields = { type: str(q.type), question: str(q.question), order: int(q.order) };
+    const fields = { type: str(q.type), question: str(q.question), interest: str(q.interest || "general"), order: int(q.order) };
     if (q.choices) fields.choices = strArr(q.choices);
     if (q.correctIndex !== undefined) fields.correctIndex = int(q.correctIndex);
     await patchDoc(`questions/${q.id}`, fields, adminToken);

@@ -17,6 +17,10 @@ import {
 } from "../../../lib/interview";
 import ResourceViewerModal from "../../../components/ResourceViewerModal";
 import { loadResourcePreview, ResourcePreviewResult, ResourcePreviewTarget } from "../../../lib/vault-files";
+import {
+  COURSE_TRACKS, CourseInterest, filterQuestionsForInterest,
+  getCourseTrack, normalizeInterest, resolveCourseInterest,
+} from "../../../lib/courses";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface LearnerDoc {
@@ -34,14 +38,33 @@ interface LearnerDoc {
   mentorFeedback?: string;
   status?: string;
   progress?: number;
+  interest?: string;
+  courseTitle?: string;
 }
 
 interface Question {
   id: string;
   type: "mcq" | "written";
   question: string;
+  interest?: string;
   choices?: string[];
   order: number;
+}
+
+interface CourseVaultItem {
+  id: string;
+  type: string;
+  title: string;
+  meta?: string;
+  url?: string;
+  active?: boolean;
+  status?: string;
+}
+
+interface PublicMentorSummary {
+  id: string;
+  expertise?: string;
+  status?: string;
 }
 
 interface RoadmapItem {
@@ -131,6 +154,8 @@ export default function LearnerDashboard() {
 
   const [learnerDoc, setLearnerDoc] = useState<LearnerDoc | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [vaultCourses, setVaultCourses] = useState<CourseVaultItem[]>([]);
+  const [courseMentors, setCourseMentors] = useState<PublicMentorSummary[]>([]);
   const [roadmap, setRoadmap] = useState<RoadmapDoc | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [interviews, setInterviews] = useState<Interview[]>([]);
@@ -141,13 +166,14 @@ export default function LearnerDashboard() {
 
   const [screen, setScreen] = useState<"onboarding" | "waiting" | "app">("onboarding");
   const [obStep, setObStep] = useState(1);
+  const [selectedInterest, setSelectedInterest] = useState<CourseInterest | null>(null);
   const [goal, setGoal] = useState("");
   const [skills, setSkills] = useState<Set<string>>(new Set());
   const [skillInput, setSkillInput] = useState("");
   const [answers, setAnswers] = useState<Record<string, string | number>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"home" | "roadmap" | "mentor" | "notifs">("home");
+  const [activeTab, setActiveTab] = useState<"home" | "roadmap" | "courses" | "mentor" | "notifs">("home");
   const [roadmapItems, setRoadmapItems] = useState<RoadmapItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const burgerRef = useRef<HTMLButtonElement>(null);
@@ -210,16 +236,65 @@ export default function LearnerDashboard() {
     if (!user) return;
     setDataLoading(true);
     try {
-      const [learnerSnap, questionsSnap] = await Promise.all([
+      const [learnerSnap, questionsSnap, vaultSnap, mentorsSnap] = await Promise.all([
         getDoc(doc(db, "learners", user.uid)),
         getDocs(query(collection(db, "questions"), orderBy("order"))),
+        getDocs(collection(db, "vault")),
+        getDocs(collection(db, "mentors")),
       ]);
 
       const ld = learnerSnap.exists() ? (learnerSnap.data() as LearnerDoc) : null;
       setLearnerDoc(ld);
       if (ld?.goal) setGoal(ld.goal);
+      if (ld?.interest) {
+        setSelectedInterest(normalizeInterest(ld.interest));
+      } else if (ld?.goal) {
+        const inferred = resolveCourseInterest(null, ld.goal);
+        if (inferred !== "general") setSelectedInterest(inferred);
+      }
       if (ld?.skills) setSkills(new Set(ld.skills));
-      setQuestions(questionsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Question)));
+      setQuestions(
+        questionsSnap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            id: d.id,
+            type: raw.type === "mcq" ? "mcq" : "written",
+            question: String(raw.question ?? raw.text ?? ""),
+            interest: typeof raw.interest === "string" ? raw.interest : "general",
+            choices: Array.isArray(raw.choices) ? (raw.choices as string[]) : undefined,
+            order: typeof raw.order === "number" ? raw.order : 999,
+          };
+        })
+      );
+      setVaultCourses(
+        vaultSnap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            const rawType = raw.type ?? raw.contentType ?? "link";
+            return {
+              id: d.id,
+              type: String(rawType),
+              title: String(raw.title ?? ""),
+              meta: typeof raw.meta === "string" ? raw.meta : undefined,
+              url: typeof raw.url === "string" ? raw.url : undefined,
+              active: typeof raw.active === "boolean" ? raw.active : raw.status !== "inactive",
+              status: typeof raw.status === "string" ? raw.status : undefined,
+            };
+          })
+          .filter((v) => v.active !== false && v.status !== "inactive")
+      );
+      setCourseMentors(
+        mentorsSnap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              id: d.id,
+              expertise: typeof raw.expertise === "string" ? raw.expertise : undefined,
+              status: typeof raw.status === "string" ? raw.status : undefined,
+            };
+          })
+          .filter((m) => m.status !== "inactive")
+      );
 
       if (!ld || !ld.onboardingComplete) {
         setScreen("onboarding");
@@ -330,6 +405,10 @@ export default function LearnerDashboard() {
   const fullName = learnerDoc ? `${learnerDoc.firstName} ${learnerDoc.lastName}` : (user.displayName ?? "Learner");
   const firstName = learnerDoc?.firstName ?? (user.displayName?.split(" ")[0] ?? "Learner");
 
+  const activeInterest = resolveCourseInterest(selectedInterest, goal);
+  const activeCourse = getCourseTrack(activeInterest);
+  const tailoredQuestions = filterQuestionsForInterest(questions, activeInterest);
+
   // Onboarding
   function toggleSkill(s: string) { const n = new Set(skills); n.has(s) ? n.delete(s) : n.add(s); setSkills(n); }
   function addSkillManual() { const v = skillInput.trim(); if (!v) return; const n = new Set(skills); n.add(v); setSkills(n); setSkillInput(""); }
@@ -337,7 +416,7 @@ export default function LearnerDashboard() {
   function canAdvanceOb() {
     if (obStep === 1) return goal.trim().length > 0;
     if (obStep === 2) return skills.size > 0;
-    if (obStep === 3) return questions.every(q => answers[q.id] !== undefined && answers[q.id] !== "");
+    if (obStep === 3) return tailoredQuestions.length > 0 && tailoredQuestions.every(q => answers[q.id] !== undefined && answers[q.id] !== "");
     return true;
   }
   async function submitOnboarding() {
@@ -349,10 +428,19 @@ export default function LearnerDashboard() {
         lastName: learnerDoc?.lastName ?? "",
         username: learnerDoc?.username ?? user!.email?.split("@")[0] ?? "",
         email: learnerDoc?.email ?? user!.email ?? "",
-        goal, skills: Array.from(skills),
+        goal,
+        interest: activeInterest,
+        courseTitle: activeCourse.title,
+        skills: Array.from(skills),
         onboardingComplete: true, assessmentSubmitted: true, status: "awaiting-mentor", progress: 0,
         submittedAt: serverTimestamp(),
-        assessmentAnswers: questions.map(q => ({ questionId: q.id, type: q.type, question: q.question, answer: answers[q.id] ?? "" })),
+        assessmentAnswers: tailoredQuestions.map(q => ({
+          questionId: q.id,
+          type: q.type,
+          question: q.question,
+          interest: normalizeInterest(q.interest),
+          answer: answers[q.id] ?? "",
+        })),
       }, { merge: true });
       setScreen("waiting");
     } catch (e) { console.error(e); showToast("Could not submit. Please try again."); }
@@ -495,9 +583,13 @@ export default function LearnerDashboard() {
 
   async function handleSignOut() { await signOut(auth); router.push("/login/"); }
 
-  const STEPS_LABEL = ["Career Goal", "Your Skills", "Assessment"];
-  const NAV: { section: string; items: { label: string; tab: "home" | "roadmap" | "mentor" | "notifs"; icon: string; badge?: number }[] }[] = [
-    { section: "MY JOURNEY", items: [{ label: "Dashboard", tab: "home", icon: "ti-layout-dashboard" }, { label: "My Roadmap", tab: "roadmap", icon: "ti-map" }] },
+  const STEPS_LABEL = ["Courses & Goal", "Your Skills", "Assessment"];
+  const NAV: { section: string; items: { label: string; tab: "home" | "roadmap" | "courses" | "mentor" | "notifs"; icon: string; badge?: number }[] }[] = [
+    { section: "MY JOURNEY", items: [
+      { label: "Dashboard", tab: "home", icon: "ti-layout-dashboard" },
+      { label: "My Roadmap", tab: "roadmap", icon: "ti-map" },
+      { label: "Available Courses", tab: "courses", icon: "ti-books" },
+    ] },
     { section: "CONNECT", items: [{ label: "My Mentor", tab: "mentor", icon: "ti-user-star" }, { label: "Notifications", tab: "notifs", icon: "ti-bell", badge: unreadCount }] },
   ];
 
@@ -543,27 +635,161 @@ export default function LearnerDashboard() {
 
       <div style={{ flex: 1, overflowY: "auto", padding: "22px 28px" }}>
         {obStep === 1 && (
-          <div style={{ background: "var(--w)", border: "1.5px solid var(--g200)", borderRadius: "var(--r)", padding: "22px 24px", boxShadow: "var(--sh1)" }}>
-            <div style={{ fontSize: 19, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>What's your career goal?</div>
-            <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 16, lineHeight: 1.6 }}>Tell us where you want to go. Your mentor will use this to personalise your entire learning journey.</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--g400)", marginBottom: 8, textTransform: "uppercase", letterSpacing: ".5px" }}>Quick select</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginBottom: 16 }}>
-              {GOAL_EXAMPLES.map(g => (
-                <div key={g} onClick={() => setGoal(g)} style={{ background: goal === g ? "var(--gold-p)" : "var(--g100)", border: `1.5px solid ${goal === g ? "var(--gold)" : "var(--g200)"}`, borderRadius: 20, padding: "5px 13px", fontSize: 14, color: goal === g ? "var(--navy)" : "var(--g600)", cursor: "pointer", fontWeight: goal === g ? 600 : 500 }}>
-                  {g}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* Available Courses Catalog (shown immediately on first login) */}
+            <div style={{ background: "var(--w)", border: "1.5px solid var(--g200)", borderRadius: "var(--r)", padding: "20px 22px", boxShadow: "var(--sh1)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+                <div>
+                  <div style={{ fontSize: 19, fontWeight: 700, color: "var(--navy)" }}>All Available Courses &amp; Career Tracks</div>
+                  <div style={{ fontSize: 14, color: "var(--g500)", marginTop: 2 }}>
+                    Explore all {COURSE_TRACKS.length} mentored courses first — selecting a track personalizes your assessment in Step 3.
+                  </div>
                 </div>
-              ))}
+                <span style={{ background: "var(--gold-p)", color: "var(--navy)", padding: "4px 10px", borderRadius: 20, fontSize: 13, fontWeight: 700 }}>
+                  {COURSE_TRACKS.length} Courses · {vaultCourses.length} Vault Modules
+                </span>
+              </div>
+
+              <div className="two-col-grid" style={{ gap: 10, marginBottom: 16 }}>
+                {COURSE_TRACKS.map((track) => {
+                  const isSelected = activeInterest === track.id && goal.trim().length > 0;
+                  const matchingMentors = courseMentors.filter((m) =>
+                    track.keywords.some((kw) => (m.expertise ?? "").toLowerCase().includes(kw))
+                  ).length;
+                  const matchingVault = vaultCourses.filter((v) =>
+                    track.keywords.some((kw) => v.title.toLowerCase().includes(kw))
+                  ).length;
+                  return (
+                    <div
+                      key={track.id}
+                      onClick={() => {
+                        setSelectedInterest(track.id);
+                        setGoal(track.defaultGoal);
+                      }}
+                      style={{
+                        border: `1.5px solid ${isSelected ? "var(--navy)" : "var(--g200)"}`,
+                        background: isSelected ? "rgba(10,37,64,.04)" : "var(--g50)",
+                        borderRadius: "var(--rs)",
+                        padding: "13px 14px",
+                        cursor: "pointer",
+                        transition: "all .15s",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 7,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+                          <div style={{ width: 34, height: 34, borderRadius: 8, background: track.badgeBg, color: track.badgeColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>
+                            <i className={`ti ${track.icon}`} />
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 15, fontWeight: 700, color: "var(--navy)" }}>{track.title}</div>
+                            <div style={{ fontSize: 12, color: "var(--g500)" }}>{track.defaultGoal}</div>
+                          </div>
+                        </div>
+                        {isSelected ? (
+                          <span style={{ background: "var(--navy)", color: "var(--gold)", padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+                            Selected ✓
+                          </span>
+                        ) : (
+                          <span style={{ background: "var(--w)", border: "1px solid var(--g200)", color: "var(--g500)", padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 600, flexShrink: 0 }}>
+                            {track.duration}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 13, color: "var(--g600)", lineHeight: 1.5 }}>{track.description}</div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                        {track.topics.map((topic) => (
+                          <span key={topic} style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: 5, padding: "2px 7px", fontSize: 12, color: "var(--g600)", fontWeight: 500 }}>
+                            {topic}
+                          </span>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", gap: 12, fontSize: 12, color: "var(--g500)", marginTop: "auto", paddingTop: 4 }}>
+                        <span><i className="ti ti-user-star" style={{ marginRight: 3, color: "var(--navy)" }} />{matchingMentors || 1}+ mentor{(matchingMentors || 1) !== 1 ? "s" : ""}</span>
+                        {matchingVault > 0 && <span><i className="ti ti-book" style={{ marginRight: 3, color: "var(--gold-d)" }} />{matchingVault} vault resource{matchingVault !== 1 ? "s" : ""}</span>}
+                        <span style={{ marginLeft: "auto", color: track.badgeColor, fontWeight: 700 }}>{track.level}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {vaultCourses.length > 0 && (
+                <div style={{ borderTop: "1px solid var(--g200)", paddingTop: 14 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".5px", color: "var(--g500)", marginBottom: 8 }}>
+                    All Available Learning Modules in Vault ({vaultCourses.length})
+                  </div>
+                  <div className="two-col-grid" style={{ gap: 8 }}>
+                    {vaultCourses.map((vc) => {
+                      const ic = vaultIconStyle[vc.type] ?? vaultIconStyle.link;
+                      return (
+                        <div key={vc.id} style={{ display: "flex", alignItems: "center", gap: 9, background: "var(--w)", border: "1px solid var(--g200)", borderRadius: 6, padding: "8px 10px" }}>
+                          <div style={{ width: 28, height: 28, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, flexShrink: 0, ...ic }}>
+                            <i className={`ti ${vaultIcon[vc.type] ?? "ti-file"}`} />
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--g900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{vc.title}</div>
+                            <div style={{ fontSize: 12, color: "var(--g400)" }}>{vc.type.toUpperCase()}{vc.meta ? ` · ${vc.meta}` : ""}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--g700)", marginBottom: 6 }}>Or write your own</label>
-            <textarea value={goal} onChange={e => setGoal(e.target.value)} placeholder="e.g. I want to become a Product Manager at a tech company within 12 months..." style={{ width: "100%", minHeight: 90, padding: "12px 13px", border: `1.5px solid ${goal.trim() ? "var(--navy)" : "var(--g200)"}`, borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, color: "var(--g900)", resize: "none", outline: "none", lineHeight: 1.6 }} />
-            <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 6, display: "flex", alignItems: "center", gap: 4 }}><i className="ti ti-lock" style={{ fontSize: 11 }} />Only visible to you and your assigned mentor</div>
+
+            {/* Career goal confirmation / custom input */}
+            <div style={{ background: "var(--w)", border: "1.5px solid var(--g200)", borderRadius: "var(--r)", padding: "20px 22px", boxShadow: "var(--sh1)" }}>
+              <div style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 4 }}>What&apos;s your career goal?</div>
+              <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 14, lineHeight: 1.6 }}>Select one of the courses above or customize your exact goal below.</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--g400)", marginBottom: 8, textTransform: "uppercase", letterSpacing: ".5px" }}>Quick select</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginBottom: 14 }}>
+                {GOAL_EXAMPLES.map(g => (
+                  <div
+                    key={g}
+                    onClick={() => {
+                      setGoal(g);
+                      setSelectedInterest(resolveCourseInterest(null, g));
+                    }}
+                    style={{ background: goal === g ? "var(--gold-p)" : "var(--g100)", border: `1.5px solid ${goal === g ? "var(--gold)" : "var(--g200)"}`, borderRadius: 20, padding: "5px 13px", fontSize: 14, color: goal === g ? "var(--navy)" : "var(--g600)", cursor: "pointer", fontWeight: goal === g ? 600 : 500 }}
+                  >
+                    {g}
+                  </div>
+                ))}
+              </div>
+              <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--g700)", marginBottom: 6 }}>Your Goal *</label>
+              <textarea
+                value={goal}
+                onChange={e => {
+                  const val = e.target.value;
+                  setGoal(val);
+                  if (!selectedInterest) {
+                    const inferred = resolveCourseInterest(null, val);
+                    if (inferred !== "general") setSelectedInterest(inferred);
+                  }
+                }}
+                placeholder="e.g. I want to become a Product Manager at a tech company within 12 months..."
+                style={{ width: "100%", minHeight: 86, padding: "12px 13px", border: `1.5px solid ${goal.trim() ? "var(--navy)" : "var(--g200)"}`, borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, color: "var(--g900)", resize: "none", outline: "none", lineHeight: 1.6 }}
+              />
+              <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 6, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i className="ti ti-lock" style={{ fontSize: 11 }} />Only visible to you and your assigned mentor</span>
+                {goal.trim() && (
+                  <span style={{ marginLeft: "auto", fontWeight: 700, color: activeCourse.badgeColor }}>
+                    Assessment track: {activeCourse.title}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
         {obStep === 2 && (
           <div>
             <div style={{ fontSize: 19, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>What skills do you already have?</div>
-            <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 16, lineHeight: 1.6 }}>This helps your mentor understand your starting point and build the right roadmap.</div>
+            <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 16, lineHeight: 1.6 }}>This helps your mentor understand your starting point for <b>{activeCourse.title}</b> and build the right roadmap.</div>
             <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
               <input value={skillInput} onChange={e => setSkillInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addSkillManual(); }} placeholder="Type a skill and press Enter or Add..." style={{ flex: 1, padding: "9px 13px", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 16, color: "var(--g900)", outline: "none" }} onFocus={e => (e.target.style.borderColor = "var(--navy)")} onBlur={e => (e.target.style.borderColor = "var(--g200)")} />
               <button onClick={addSkillManual} style={{ padding: "9px 14px", background: "var(--navy)", color: "#fff", border: "none", borderRadius: "var(--rs)", fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><i className="ti ti-plus" />Add</button>
@@ -577,6 +803,20 @@ export default function LearnerDashboard() {
                 </div>
               ))}
             </div>
+            {activeInterest !== "general" && activeCourse.recommendedSkills.length > 0 && (
+              <>
+                <div style={{ fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".6px", color: activeCourse.badgeColor, marginBottom: 8 }}>
+                  Recommended for {activeCourse.shortLabel}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+                  {activeCourse.recommendedSkills.map(s => (
+                    <div key={s} onClick={() => toggleSkill(s)} style={{ background: skills.has(s) ? "var(--navy)" : activeCourse.badgeBg, border: `1.5px solid ${skills.has(s) ? "var(--navy)" : activeCourse.badgeColor}`, borderRadius: 20, padding: "5px 12px", fontSize: 14, color: skills.has(s) ? "var(--gold)" : activeCourse.badgeColor, cursor: "pointer", fontWeight: 600 }}>
+                      {s}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
             <div style={{ fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".6px", color: "var(--g400)", marginBottom: 8 }}>Common skills — click to add</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {PRESET_SKILLS.map(s => (
@@ -590,15 +830,30 @@ export default function LearnerDashboard() {
 
         {obStep === 3 && (
           <div>
-            <div style={{ fontSize: 19, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Assessment</div>
-            <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 16, lineHeight: 1.6 }}>Answer honestly — there are no wrong answers. Your mentor uses these to design your roadmap.</div>
-            {questions.map((q, qi) => {
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+              <div>
+                <div style={{ fontSize: 19, fontWeight: 700, color: "var(--navy)" }}>Assessment</div>
+                <div style={{ fontSize: 14, color: "var(--g500)", marginTop: 2, lineHeight: 1.6 }}>Answer honestly — your mentor uses these to tailor your roadmap.</div>
+              </div>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 20, background: activeCourse.badgeBg, color: activeCourse.badgeColor, fontSize: 13, fontWeight: 700 }}>
+                <i className={`ti ${activeCourse.icon}`} style={{ fontSize: 14 }} />
+                Tailored for {activeCourse.title} ({tailoredQuestions.length} questions)
+              </span>
+            </div>
+            {tailoredQuestions.length === 0 && (
+              <div style={{ background: "var(--w)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: 24, textAlign: "center", color: "var(--g400)", fontSize: 15 }}>
+                No assessment questions configured yet.
+              </div>
+            )}
+            {tailoredQuestions.map((q, qi) => {
               const answered = answers[q.id] !== undefined && answers[q.id] !== "";
+              const qTrack = getCourseTrack(q.interest);
               return (
                 <div key={q.id} style={{ background: "var(--w)", border: `1.5px solid ${answered ? "var(--green)" : "var(--g200)"}`, borderRadius: "var(--rs)", padding: 16, marginBottom: 12, boxShadow: "var(--sh1)" }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".7px", color: "var(--g400)", marginBottom: 5, display: "flex", alignItems: "center", gap: 6 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".7px", color: "var(--g400)", marginBottom: 5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     Q{qi + 1}
                     <span style={{ padding: "1px 7px", borderRadius: 4, fontSize: 12, fontWeight: 700, background: q.type === "mcq" ? "var(--infop)" : "var(--gold-p)", color: q.type === "mcq" ? "var(--info)" : "var(--am)" }}>{q.type === "mcq" ? "Multiple Choice" : "Written"}</span>
+                    <span style={{ padding: "1px 7px", borderRadius: 4, fontSize: 12, fontWeight: 700, background: qTrack.badgeBg, color: qTrack.badgeColor }}>{qTrack.shortLabel}</span>
                     {answered && <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13, fontWeight: 700, color: "var(--green)", marginLeft: "auto" }}><i className="ti ti-check" />Answered</span>}
                   </div>
                   <div style={{ fontSize: 15, fontWeight: 600, color: "var(--g900)", lineHeight: 1.5, marginBottom: 12 }}>{q.question}</div>
@@ -668,8 +923,8 @@ export default function LearnerDashboard() {
   );
 
   // ── MAIN APP ──────────────────────────────────────────────────────────────
-  const tabTitles: Record<string, string> = { home: "Dashboard", roadmap: "My Roadmap", mentor: "My Mentor", notifs: "Notifications" };
-  const tabSubs: Record<string, string> = { home: `Welcome back, ${firstName}`, roadmap: "Track your learning progress", mentor: "Your assigned mentor", notifs: unreadCount > 0 ? `${unreadCount} unread` : "All caught up" };
+  const tabTitles: Record<string, string> = { home: "Dashboard", roadmap: "My Roadmap", courses: "Available Courses", mentor: "My Mentor", notifs: "Notifications" };
+  const tabSubs: Record<string, string> = { home: `Welcome back, ${firstName}`, roadmap: "Track your learning progress", courses: `${COURSE_TRACKS.length} mentored tracks & ${vaultCourses.length} vault modules`, mentor: "Your assigned mentor", notifs: unreadCount > 0 ? `${unreadCount} unread` : "All caught up" };
 
   return (
     <div className="app-shell">
@@ -1112,6 +1367,70 @@ export default function LearnerDashboard() {
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {/* AVAILABLE COURSES TAB */}
+          {activeTab === "courses" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", padding: "18px 20px" }}>
+                <div style={{ fontSize: 16, fontWeight: 700, color: "var(--g900)", marginBottom: 4 }}>All Available Courses &amp; Tracks</div>
+                <div style={{ fontSize: 14, color: "var(--g500)", marginBottom: 14 }}>
+                  Your selected track: <b style={{ color: activeCourse.badgeColor }}>{activeCourse.title}</b>
+                </div>
+                <div className="two-col-grid" style={{ gap: 12 }}>
+                  {COURSE_TRACKS.map((track) => {
+                    const isMine = activeInterest === track.id;
+                    return (
+                      <div key={track.id} style={{ border: `1.5px solid ${isMine ? "var(--navy)" : "var(--g200)"}`, background: isMine ? "rgba(10,37,64,.03)" : "var(--g50)", borderRadius: "var(--rs)", padding: "14px 16px" }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                            <div style={{ width: 32, height: 32, borderRadius: 8, background: track.badgeBg, color: track.badgeColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>
+                              <i className={`ti ${track.icon}`} />
+                            </div>
+                            <div>
+                              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--navy)" }}>{track.title}</div>
+                              <div style={{ fontSize: 12, color: "var(--g500)" }}>{track.duration} · {track.level}</div>
+                            </div>
+                          </div>
+                          {isMine && <span style={{ background: "var(--navy)", color: "var(--gold)", padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 700 }}>Current Track</span>}
+                        </div>
+                        <div style={{ fontSize: 13, color: "var(--g600)", lineHeight: 1.5, marginBottom: 8 }}>{track.description}</div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                          {track.topics.map((t) => (
+                            <span key={t} style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: 5, padding: "2px 7px", fontSize: 12, color: "var(--g600)" }}>{t}</span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {vaultCourses.length > 0 && (
+                <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", overflow: "hidden" }}>
+                  <div style={{ padding: "13px 17px", borderBottom: "1px solid var(--g100)" }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: "var(--g900)" }}>Vault Courses &amp; Learning Modules ({vaultCourses.length})</div>
+                    <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Available resources mentors can assign to your roadmap</div>
+                  </div>
+                  <div style={{ padding: 14 }} className="two-col-grid">
+                    {vaultCourses.map((vc) => {
+                      const ic = vaultIconStyle[vc.type] ?? vaultIconStyle.link;
+                      return (
+                        <div key={vc.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: "1px solid var(--g200)", borderRadius: "var(--rs)", background: "var(--g50)" }}>
+                          <div style={{ width: 32, height: 32, borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, flexShrink: 0, ...ic }}>
+                            <i className={`ti ${vaultIcon[vc.type] ?? "ti-file"}`} />
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--g900)" }}>{vc.title}</div>
+                            <div style={{ fontSize: 12, color: "var(--g400)" }}>{vc.type.toUpperCase()}{vc.meta ? ` · ${vc.meta}` : ""}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

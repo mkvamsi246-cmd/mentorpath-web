@@ -13,11 +13,17 @@ import {
   MAX_PDF_UPLOAD_BYTES, MAX_TEXT_UPLOAD_BYTES, ResourcePreviewResult,
   formatFileBytes, loadResourcePreview, readFileAsDataUrl,
 } from "../../../lib/vault-files";
+import {
+  ALL_INTEREST_OPTIONS, CourseInterest, getCourseTrack, normalizeInterest,
+} from "../../../lib/courses";
 
 /* ── Types ── */
 interface Mentor { id: string; name: string; username: string; email: string; expertise: string; learnerCount: number; status: string; bio?: string; }
 interface Learner { id: string; name: string; username: string; goal: string; mentorName: string | null; status: string; progress: number; }
-interface Question { id: string; type: "mcq" | "written"; text: string; choices?: string[]; correctIndex?: number; order: number; }
+interface Question { id: string; type: "mcq" | "written"; question?: string; text?: string; interest?: string; choices?: string[]; correctIndex?: number; order: number; }
+function questionPrompt(q: Pick<Question, "question" | "text">): string {
+  return q.question?.trim() || q.text?.trim() || "";
+}
 interface VaultItem { id: string; contentType: "video" | "link" | "pdf" | "article"; title: string; url?: string; meta?: string; articleContent?: string; hasUploadedFile?: boolean; fileName?: string; status: string; order: number; }
 interface Stats { totalMentors: number; totalLearners: number; activePairs: number; pendingReview: number; mentorsDelta: string; learnersDelta: string; activePairsNote: string; pendingNote: string; }
 interface Pair { id: string; learnerName: string; initials: string; avatarColor: string; goal: string; mentorName: string; progress: number; status: "Active" | "Pending"; order: number; }
@@ -735,12 +741,16 @@ function LearnersTab({ showToast }: { showToast: (m: string) => void }) {
 function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeSet, setActiveSet] = useState<"all" | CourseInterest>("all");
   const [showAddQ, setShowAddQ] = useState(false);
   const [editQ, setEditQ] = useState<Question | null>(null);
   const [qType, setQType] = useState<"written"|"mcq">("written");
+  const [qInterest, setQInterest] = useState<CourseInterest>("general");
   const [qText, setQText] = useState("");
   const [choices, setChoices] = useState(["","","",""]);
   const [correctIdx, setCorrectIdx] = useState<number | null>(null);
+  const [formError, setFormError] = useState("");
+  const [savingQ, setSavingQ] = useState(false);
   const LETTERS = "ABCD";
 
   const load = useCallback(async () => {
@@ -754,36 +764,91 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
   useEffect(() => { load(); }, [load]);
 
   function openAdd(type: "written"|"mcq") {
-    setEditQ(null); setQType(type); setQText(""); setChoices(["","","",""]); setCorrectIdx(null); setShowAddQ(true);
+    setEditQ(null);
+    setQType(type);
+    setQInterest(activeSet === "all" ? "general" : activeSet);
+    setQText("");
+    setChoices(["","","",""]);
+    setCorrectIdx(null);
+    setFormError("");
+    setShowAddQ(true);
   }
 
   function openEdit(q: Question) {
-    setEditQ(q); setQType(q.type); setQText(q.text); setChoices(q.choices ?? ["","","",""]); setCorrectIdx(q.correctIndex ?? null); setShowAddQ(true);
+    setEditQ(q);
+    setQType(q.type);
+    setQInterest(normalizeInterest(q.interest));
+    setQText(questionPrompt(q));
+    setChoices(q.choices && q.choices.length === 4 ? [...q.choices] : ["","","",""]);
+    setCorrectIdx(q.correctIndex ?? null);
+    setFormError("");
+    setShowAddQ(true);
   }
 
   async function saveQ() {
-    if (!qText.trim()) { showToast("Please enter the question text"); return; }
+    setFormError("");
+    if (!qText.trim()) {
+      setFormError("Please enter the question text.");
+      showToast("Please enter the question text");
+      return;
+    }
     if (qType === "mcq") {
-      if (choices.some(c => !c.trim())) { showToast("All 4 choices are required"); return; }
-      if (correctIdx === null) { showToast("Please select the correct answer"); return; }
+      if (choices.some(c => !c.trim())) {
+        setFormError("All 4 answer choices are required.");
+        showToast("All 4 choices are required");
+        return;
+      }
+      if (correctIdx === null) {
+        setFormError("Please select the correct answer option.");
+        showToast("Please select the correct answer");
+        return;
+      }
     }
-    const data: Omit<Question, "id"> = { type: qType, text: qText.trim(), order: editQ?.order ?? questions.length + 1 };
-    if (qType === "mcq") { data.choices = choices; data.correctIndex = correctIdx!; }
-    if (editQ) {
-      await updateDoc(doc(db, "questions", editQ.id), data);
-      showToast("Question updated");
-    } else {
-      await setDoc(doc(db, "questions", `q_${Date.now()}`), data);
-      showToast("Question added");
+    setSavingQ(true);
+    try {
+      const data: {
+        type: "written" | "mcq";
+        question: string;
+        interest: CourseInterest;
+        order: number;
+        choices?: string[];
+        correctIndex?: number;
+      } = {
+        type: qType,
+        question: qText.trim(),
+        interest: qInterest,
+        order: editQ?.order ?? questions.length + 1,
+      };
+      if (qType === "mcq") {
+        data.choices = choices.map(c => c.trim());
+        data.correctIndex = correctIdx!;
+      }
+      if (editQ) {
+        await updateDoc(doc(db, "questions", editQ.id), data);
+        showToast("Question updated");
+      } else {
+        await setDoc(doc(db, "questions", `q_${Date.now()}`), data);
+        showToast("Question added");
+      }
+      setShowAddQ(false);
+      await load();
+    } catch (e) {
+      console.error(e);
+      setFormError("Could not save question. Please try again.");
+    } finally {
+      setSavingQ(false);
     }
-    setShowAddQ(false); load();
   }
 
   async function deleteQ(id: string) {
-    const { deleteDoc } = await import("firebase/firestore");
     await deleteDoc(doc(db, "questions", id));
     load(); showToast("Question removed");
   }
+
+  const visibleQuestions = activeSet === "all"
+    ? questions
+    : questions.filter(q => normalizeInterest(q.interest) === activeSet);
+  const selectedTrackLabel = activeSet === "all" ? "All Courses" : getCourseTrack(activeSet).title;
 
   return (
     <>
@@ -792,7 +857,9 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid var(--g100)", flexWrap: "wrap", gap: 8 }}>
             <div>
               <div style={{ fontSize: 16, fontWeight: 700, color: "var(--g900)" }}>Question Bank</div>
-              <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>{questions.length} question{questions.length !== 1 ? "s" : ""} · Active assessment</div>
+              <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>
+                {visibleQuestions.length} question{visibleQuestions.length !== 1 ? "s" : ""} · {selectedTrackLabel}
+              </div>
             </div>
             <div style={{ display: "flex", gap: 6 }}>
               <button onClick={() => openAdd("written")} style={{ ...btnO, ...btnSm }}><i className="ti ti-pencil" />+ Written</button>
@@ -801,17 +868,32 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
           </div>
           <div style={{ padding: 14 }}>
             {loading ? <div style={{ textAlign: "center", padding: 24, color: "var(--g400)", fontSize: 15 }}>Loading…</div>
-            : questions.length === 0 ? (
+            : visibleQuestions.length === 0 ? (
               <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--g400)" }}>
                 <i className="ti ti-clipboard-x" style={{ fontSize: 36, color: "var(--g300)", display: "block", marginBottom: 10 }} />
-                <p style={{ fontSize: 15 }}>No questions yet. Add MCQ or written questions above.</p>
+                <p style={{ fontSize: 15 }}>
+                  No questions in {selectedTrackLabel} yet. Click <b>+ MCQ</b> or <b>+ Written</b> above to add one.
+                </p>
               </div>
-            ) : questions.map((q, qi) => (
+            ) : visibleQuestions.map((q, qi) => {
+              const track = getCourseTrack(q.interest);
+              const prompt = questionPrompt(q);
+              return (
               <div key={q.id} style={{ background: "var(--g50)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "14px 16px", marginBottom: 10, display: "flex", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ width: 26, height: 26, background: "var(--navy)", color: "#fff", borderRadius: 5, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0, marginTop: 1 }}>{qi + 1}</div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: .7, color: "var(--g400)", marginBottom: 3 }}>{q.type === "mcq" ? "Multiple Choice" : "Written Answer"}</div>
-                  <div style={{ fontSize: 15, color: "var(--g900)", fontWeight: 500, lineHeight: 1.5 }}>{q.text}</div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 5 }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: .7, color: "var(--g500)" }}>
+                      {q.type === "mcq" ? "Multiple Choice" : "Written Answer"}
+                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 700, padding: "2px 8px", borderRadius: 99, background: track.badgeBg, color: track.badgeColor }}>
+                      <i className={`ti ${track.icon}`} style={{ fontSize: 12 }} />
+                      {track.shortLabel}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 15, color: prompt ? "var(--g900)" : "var(--red)", fontWeight: 600, lineHeight: 1.5 }}>
+                    {prompt || "(Missing question text — click Edit to add prompt)"}
+                  </div>
                   {q.type === "mcq" && q.choices && (
                     <>
                       <div className="two-col-grid" style={{ gap: 4, marginTop: 8 }}>
@@ -831,11 +913,12 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
                   )}
                 </div>
                 <div style={{ display: "flex", gap: 4, marginLeft: 8, flexShrink: 0 }}>
-                  <button onClick={() => openEdit(q)} style={{ background: "transparent", border: "1px solid var(--g200)", borderRadius: 5, color: "var(--g400)", cursor: "pointer", padding: "4px 7px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3 }}><i className="ti ti-edit" style={{ fontSize: 12 }} /></button>
-                  <button onClick={() => deleteQ(q.id)} style={{ background: "transparent", border: "1px solid #fecaca", borderRadius: 5, color: "var(--red)", cursor: "pointer", padding: "4px 7px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3 }}><i className="ti ti-trash" style={{ fontSize: 12 }} /></button>
+                  <button type="button" onClick={() => openEdit(q)} title="Edit question" aria-label={`Edit question ${qi + 1}`} style={{ background: "transparent", border: "1px solid var(--g200)", borderRadius: 5, color: "var(--g500)", cursor: "pointer", padding: "5px 8px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 3 }}><i className="ti ti-edit" style={{ fontSize: 13 }} /></button>
+                  <button type="button" onClick={() => deleteQ(q.id)} title="Delete question" aria-label={`Delete question ${qi + 1}`} style={{ background: "transparent", border: "1px solid #fecaca", borderRadius: 5, color: "var(--red)", cursor: "pointer", padding: "5px 8px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 3 }}><i className="ti ti-trash" style={{ fontSize: 13 }} /></button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -843,14 +926,56 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
         <div>
           <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", overflow: "hidden", marginBottom: 14 }}>
             <div style={{ padding: "13px 17px", borderBottom: "1px solid var(--g100)" }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--g900)" }}>Assessment Sets</div>
-              <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Generic for all learners</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--g900)" }}>Assessment Sets by Course</div>
+              <div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>Tailored to each learner&apos;s chosen interest</div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 18px", borderBottom: "1px solid var(--g100)" }}>
-              <div style={{ width: 34, height: 34, borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--gold-p)", color: "#b45309", fontSize: 15 }}><i className="ti ti-clipboard-check" /></div>
-              <div style={{ flex: 1 }}><div style={{ fontSize: 15, fontWeight: 600, color: "var(--g900)" }}>General Career Assessment</div><div style={{ fontSize: 13, color: "var(--g400)", marginTop: 1 }}>{questions.length} questions · Active</div></div>
-              <Badge active label="Active" />
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveSet("all")}
+              style={{
+                width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid var(--g100)",
+                background: activeSet === "all" ? "rgba(10,37,64,.05)" : "transparent",
+                padding: "11px 16px", display: "flex", alignItems: "center", gap: 11, cursor: "pointer",
+                borderLeft: activeSet === "all" ? "3px solid var(--navy)" : "3px solid transparent",
+              }}
+            >
+              <div style={{ width: 32, height: 32, borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--gold-p)", color: "#b45309", fontSize: 15, flexShrink: 0 }}>
+                <i className="ti ti-stack-2" />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "var(--g900)" }}>All Assessment Questions</div>
+                <div style={{ fontSize: 13, color: "var(--g400)" }}>{questions.length} total across all courses</div>
+              </div>
+              {activeSet === "all" && <Badge active label="Viewing" />}
+            </button>
+            {ALL_INTEREST_OPTIONS.map((track) => {
+              const count = questions.filter(q => normalizeInterest(q.interest) === track.id).length;
+              const isSelected = activeSet === track.id;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => setActiveSet(track.id)}
+                  style={{
+                    width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid var(--g100)",
+                    background: isSelected ? "rgba(10,37,64,.05)" : "transparent",
+                    padding: "10px 16px", display: "flex", alignItems: "center", gap: 11, cursor: "pointer",
+                    borderLeft: isSelected ? "3px solid var(--navy)" : "3px solid transparent",
+                  }}
+                >
+                  <div style={{ width: 32, height: 32, borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", background: track.badgeBg, color: track.badgeColor, fontSize: 15, flexShrink: 0 }}>
+                    <i className={`ti ${track.icon}`} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--g900)" }}>{track.title}</div>
+                    <div style={{ fontSize: 12, color: "var(--g400)" }}>
+                      {count} question{count !== 1 ? "s" : ""}{track.id === "general" ? " · Asked to everyone" : " · Track specific"}
+                    </div>
+                  </div>
+                  {isSelected && <Badge active label="Viewing" />}
+                </button>
+              );
+            })}
           </div>
           <div style={{ background: "var(--w)", border: "1px solid var(--g200)", borderRadius: "var(--r)", boxShadow: "var(--sh1)", overflow: "hidden", marginBottom: 14 }}>
             <div style={{ padding: "13px 17px", borderBottom: "1px solid var(--g100)" }}>
@@ -869,25 +994,39 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
       </div>
 
       {/* Add/Edit Question Modal */}
-      <Modal open={showAddQ} onClose={() => setShowAddQ(false)} title={editQ ? "Edit Question" : "Add Question"} subtitle="Select type below"
-        footer={<><BtnO onClick={() => setShowAddQ(false)}>Cancel</BtnO><Btn onClick={saveQ}><i className={`ti ${editQ ? "ti-check" : "ti-plus"}`} />{editQ ? "Save Changes" : "Add Question"}</Btn></>}>
+      <Modal open={showAddQ} onClose={() => setShowAddQ(false)} title={editQ ? "Edit Question" : "Add Question"} subtitle="Assign a question type and target course interest"
+        footer={<><BtnO onClick={() => setShowAddQ(false)}>Cancel</BtnO><Btn onClick={savingQ ? undefined : saveQ} style={{ opacity: savingQ ? 0.65 : 1 }}><i className={`ti ${editQ ? "ti-check" : "ti-plus"}`} />{savingQ ? "Saving…" : editQ ? "Save Changes" : "Add Question"}</Btn></>}>
         <FG label="Question Type">
-          <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
             {(["written","mcq"] as const).map(t => (
-              <button key={t} onClick={() => setQType(t)} style={{ flex: 1, padding: "8px 10px", borderRadius: "var(--rs)", border: `1.5px solid ${qType === t ? "var(--navy)" : "var(--g200)"}`, background: qType === t ? "var(--navy)" : "var(--g50)", fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 600, cursor: "pointer", color: qType === t ? "#fff" : "var(--g500)", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+              <button key={t} type="button" onClick={() => { setQType(t); setFormError(""); }} style={{ flex: 1, padding: "8px 10px", borderRadius: "var(--rs)", border: `1.5px solid ${qType === t ? "var(--navy)" : "var(--g200)"}`, background: qType === t ? "var(--navy)" : "var(--g50)", fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 600, cursor: "pointer", color: qType === t ? "#fff" : "var(--g500)", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
                 <i className={`ti ${t === "written" ? "ti-pencil" : "ti-list-check"}`} />
                 {t === "written" ? "Written Answer" : "Multiple Choice"}
               </button>
             ))}
           </div>
         </FG>
+        <FG label="Target Course / Interest">
+          <select
+            aria-label="Target Course or Interest"
+            value={qInterest}
+            onChange={e => setQInterest(e.target.value as CourseInterest)}
+            style={inputStyle}
+          >
+            {ALL_INTEREST_OPTIONS.map(opt => (
+              <option key={opt.id} value={opt.id}>
+                {opt.id === "general" ? "General (Included for all learners)" : opt.title}
+              </option>
+            ))}
+          </select>
+        </FG>
         <FG label="Question Text *">
-          <textarea style={{ ...inputStyle, resize: "vertical", minHeight: 80 }} value={qText} onChange={e => setQText(e.target.value)} placeholder="Type the question here…" />
+          <textarea style={{ ...inputStyle, resize: "vertical", minHeight: 80 }} value={qText} onChange={e => { setQText(e.target.value); setFormError(""); }} placeholder="Type the question here…" />
         </FG>
         {qType === "written" ? (
           <div style={{ background: "var(--infop)", border: "1px solid #bfdbfe", borderRadius: 6, padding: "9px 12px", fontSize: 14, color: "var(--info)", display: "flex", alignItems: "center", gap: 7 }}>
             <i className="ti ti-pencil" style={{ fontSize: 14, flexShrink: 0 }} />
-            Learner will see a free-text area with no word limit.
+            Learner will see a free-text area to write their response.
           </div>
         ) : (
           <>
@@ -895,10 +1034,10 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
               <div className="two-col-grid" style={{ gap: 8, marginBottom: 6 }}>
                 {choices.map((c, ci) => (
                   <div key={ci} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <input type="radio" name="correct" checked={correctIdx === ci} onChange={() => setCorrectIdx(ci)} style={{ width: 16, height: 16, accentColor: "var(--green)", cursor: "pointer", flexShrink: 0 }} />
+                    <input type="radio" name="correct" checked={correctIdx === ci} onChange={() => { setCorrectIdx(ci); setFormError(""); }} style={{ width: 16, height: 16, accentColor: "var(--green)", cursor: "pointer", flexShrink: 0 }} />
                     <div style={{ display: "flex", alignItems: "center", gap: 6, background: correctIdx === ci ? "var(--gp)" : "var(--g50)", border: `1.5px solid ${correctIdx === ci ? "var(--green)" : "var(--g200)"}`, borderRadius: "var(--rs)", padding: "6px 10px", flex: 1, transition: "all .15s" }}>
                       <div style={{ width: 18, height: 18, background: "var(--navy)", color: "#fff", borderRadius: 4, fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{LETTERS[ci]}</div>
-                      <input value={c} onChange={e => { const ch=[...choices]; ch[ci]=e.target.value; setChoices(ch); }} placeholder={`Choice ${LETTERS[ci]}`} style={{ border: "none", background: "transparent", fontFamily: "'DM Sans',sans-serif", fontSize: 16, outline: "none", width: "100%", color: "var(--g900)" }} />
+                      <input value={c} onChange={e => { const ch=[...choices]; ch[ci]=e.target.value; setChoices(ch); setFormError(""); }} placeholder={`Choice ${LETTERS[ci]}`} style={{ border: "none", background: "transparent", fontFamily: "'DM Sans',sans-serif", fontSize: 16, outline: "none", width: "100%", color: "var(--g900)" }} />
                     </div>
                   </div>
                 ))}
@@ -912,6 +1051,11 @@ function AssessmentsTab({ showToast }: { showToast: (m: string) => void }) {
               Correct answer is <b style={{ color: "var(--navy)" }}>hidden from learners</b> during assessment. Mentors see it during review.
             </div>
           </>
+        )}
+        {formError && (
+          <div role="alert" style={{ marginTop: 12, background: "#fef2f2", border: "1px solid #fecaca", color: "var(--red)", borderRadius: 6, padding: "8px 12px", fontSize: 13, fontWeight: 600 }}>
+            {formError}
+          </div>
         )}
       </Modal>
     </>

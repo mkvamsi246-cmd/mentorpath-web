@@ -17,8 +17,17 @@ import {
 } from "../../../lib/interview";
 import ResourceViewerModal from "../../../components/ResourceViewerModal";
 import { loadResourcePreview, ResourcePreviewResult, ResourcePreviewTarget } from "../../../lib/vault-files";
+import { filterQuestionsForInterest, getCourseTrack, resolveCourseInterest } from "../../../lib/courses";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
+interface AssessmentAnswer {
+  questionId: string;
+  type?: string;
+  question?: string;
+  answer: string | number;
+  interest?: string;
+}
+
 interface Learner {
   id: string;
   firstName: string;
@@ -26,6 +35,8 @@ interface Learner {
   username: string;
   email: string;
   goal: string;
+  interest?: string;
+  courseTitle?: string;
   skills: string[];
   status: string;
   progress: number;
@@ -35,6 +46,7 @@ interface Learner {
   currentItem?: string;
   mentorFeedback?: string;
   assessmentSubmitted?: boolean;
+  assessmentAnswers?: AssessmentAnswer[];
   submittedAt?: { toDate?: () => Date } | null;
 }
 
@@ -42,6 +54,7 @@ interface Question {
   id: string;
   type: "mcq" | "written";
   question: string;
+  interest?: string;
   choices?: string[];
   correctIndex?: number;
   order: number;
@@ -866,7 +879,20 @@ function MentorDashboard() {
           .map(d => normalizeVaultDoc(d.id, d.data() as Record<string, unknown>))
           .filter(v => v.active !== false)
       );
-      setQuestions(questionsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Question)));
+      setQuestions(
+        questionsSnap.docs.map(d => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            id: d.id,
+            type: raw.type === "mcq" ? "mcq" : "written",
+            question: String(raw.question ?? raw.text ?? ""),
+            interest: typeof raw.interest === "string" ? raw.interest : "general",
+            choices: Array.isArray(raw.choices) ? (raw.choices as string[]) : undefined,
+            correctIndex: typeof raw.correctIndex === "number" ? raw.correctIndex : undefined,
+            order: typeof raw.order === "number" ? raw.order : 999,
+          };
+        })
+      );
 
       const loadedInterviews = interviewsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Interview));
       loadedInterviews.sort((a, b) => {
@@ -1409,6 +1435,8 @@ function MentorDashboard() {
   function WizardStepContent() {
     const l = wizardLearner!;
     const fullName = `${l.firstName} ${l.lastName}`;
+    const learnerInterest = resolveCourseInterest(l.interest, l.goal);
+    const learnerCourse = getCourseTrack(learnerInterest);
 
     if (wizStep === 1) return (
       <div>
@@ -1417,6 +1445,7 @@ function MentorDashboard() {
           {[
             ["Full Name", fullName],
             ["Career Goal", l.goal || "—"],
+            ["Course Interest", l.courseTitle || learnerCourse.title],
             ["Username", `@${l.username}`],
             ["Email", l.email],
           ].map(([label, value]) => (
@@ -1441,9 +1470,33 @@ function MentorDashboard() {
       </div>
     );
 
-    if (wizStep === 2) return (
+    if (wizStep === 2) {
+      const answerMap = new Map<string, AssessmentAnswer>();
+      (l.assessmentAnswers ?? []).forEach((ans) => {
+        if (ans && ans.questionId) answerMap.set(ans.questionId, ans);
+      });
+      const baseQuestions = filterQuestionsForInterest(questions, learnerInterest);
+      const qIds = new Set(baseQuestions.map((q) => q.id));
+      const extraAnswered: Question[] = (l.assessmentAnswers ?? [])
+        .filter((ans) => ans.questionId && !qIds.has(ans.questionId))
+        .map((ans, idx) => ({
+          id: ans.questionId,
+          type: ans.type === "mcq" ? "mcq" : "written",
+          question: ans.question || "Assessment Question",
+          interest: ans.interest || "general",
+          order: 1000 + idx,
+        }));
+      const reviewQuestions = [...baseQuestions, ...extraAnswered];
+
+      return (
       <div>
-        <div style={{ fontSize: 16, fontWeight: 700, color: "var(--navy)", marginBottom: 10 }}>Assessment Responses</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: "var(--navy)" }}>Assessment Responses</div>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", borderRadius: 16, fontSize: 12, fontWeight: 700, background: learnerCourse.badgeBg, color: learnerCourse.badgeColor }}>
+            <i className={`ti ${learnerCourse.icon}`} style={{ fontSize: 13 }} />
+            {learnerCourse.title}
+          </span>
+        </div>
         <div style={{ display: "flex", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
           {[
             { bg: "var(--infop)", border: "var(--info)", label: "Learner's answer" },
@@ -1456,34 +1509,51 @@ function MentorDashboard() {
             </div>
           ))}
         </div>
-        {questions.length === 0 && <p style={{ color: "var(--g400)", fontSize: 15 }}>No assessment questions found.</p>}
-        {questions.map((q, qi) => (
+        {reviewQuestions.length === 0 && <p style={{ color: "var(--g400)", fontSize: 15 }}>No assessment questions found.</p>}
+        {reviewQuestions.map((q, qi) => {
+          const recorded = answerMap.get(q.id);
+          const qTrack = getCourseTrack(q.interest);
+          return (
           <div key={q.id} style={{ background: "var(--w)", border: "1.5px solid var(--g200)", borderRadius: "var(--rs)", padding: "13px 14px", marginBottom: 10 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".7px", color: "var(--g400)", marginBottom: 4 }}>{q.type === "mcq" ? "Multiple Choice" : "Written"} · Q{qi + 1}</div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".7px", color: "var(--g400)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span>{q.type === "mcq" ? "Multiple Choice" : "Written"} · Q{qi + 1}</span>
+              <span style={{ padding: "1px 7px", borderRadius: 4, background: qTrack.badgeBg, color: qTrack.badgeColor }}>{qTrack.shortLabel}</span>
+            </div>
             <div style={{ fontSize: 15, fontWeight: 600, color: "var(--g900)", lineHeight: 1.5, marginBottom: 8 }}>{q.question}</div>
             {q.type === "mcq" && q.choices && (
               <div className="two-col-grid" style={{ gap: 4 }}>
                 {q.choices.map((ch, ci) => {
                   const isCorrect = ci === q.correctIndex;
+                  const isLearnerChoice = typeof recorded?.answer === "number" && recorded.answer === ci;
+                  const matched = isCorrect && isLearnerChoice;
+                  const borderColor = matched || isCorrect ? "var(--green)" : isLearnerChoice ? "var(--info)" : "var(--g200)";
+                  const bgColor = matched || isCorrect ? "var(--gp)" : isLearnerChoice ? "var(--infop)" : "transparent";
+                  const textColor = matched || isCorrect ? "var(--green)" : isLearnerChoice ? "var(--info)" : "var(--g500)";
                   return (
-                    <div key={ci} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 9px", borderRadius: 5, fontSize: 14, border: `1.5px solid ${isCorrect ? "var(--green)" : "var(--g200)"}`, background: isCorrect ? "var(--gp)" : "transparent", color: isCorrect ? "var(--green)" : "var(--g500)", fontWeight: isCorrect ? 600 : 400 }}>
+                    <div key={ci} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 9px", borderRadius: 5, fontSize: 14, border: `1.5px solid ${borderColor}`, background: bgColor, color: textColor, fontWeight: isCorrect || isLearnerChoice ? 600 : 400 }}>
                       <span style={{ fontSize: 12, fontWeight: 700 }}>{String.fromCharCode(65 + ci)}.</span>
-                      {ch}
-                      {isCorrect && <i className="ti ti-check" style={{ marginLeft: "auto", fontSize: 11 }} />}
+                      <span>{ch}</span>
+                      {(isCorrect || isLearnerChoice) && (
+                        <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }}>
+                          {matched ? "Match ✓" : isCorrect ? "Key ✓" : "Selected"}
+                        </span>
+                      )}
                     </div>
                   );
                 })}
               </div>
             )}
             {q.type === "written" && (
-              <div style={{ background: "var(--g50)", border: "1px solid var(--g200)", borderRadius: 5, padding: "9px 11px", fontSize: 14, color: "var(--g700)", lineHeight: 1.65, fontStyle: "italic" }}>
-                No written response recorded yet.
+              <div style={{ background: recorded?.answer ? "var(--infop)" : "var(--g50)", border: `1px solid ${recorded?.answer ? "#bfdbfe" : "var(--g200)"}`, borderRadius: 5, padding: "9px 11px", fontSize: 14, color: "var(--g800)", lineHeight: 1.65, fontStyle: recorded?.answer ? "normal" : "italic" }}>
+                {typeof recorded?.answer === "string" && recorded.answer.trim() ? recorded.answer : "No written response recorded yet."}
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
-    );
+      );
+    }
 
     if (wizStep === 3) {
       const feedbackSaved = wizardLearner?.status === "awaiting-interview";
